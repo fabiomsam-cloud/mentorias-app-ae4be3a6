@@ -68,7 +68,7 @@ async function api(acao, dados) {
 }
 
 // ---------- Estado e ferramentas
-const S = { tela: 'carrega', aba: 'hoje', sub: 'edital', d: null, plano: null, evo: null, sim: null, aberta: null, ass: null, rot: null, rotModelo: null, erro: '', ocupado: false, conviteOk: false };
+const S = { tela: 'carrega', aba: 'hoje', sub: 'edital', d: null, plano: null, evo: null, sim: null, cal: null, calModo: 'semana', rx: null, rxF: 0, rxD: null, rxFalta: false, rxAb: null, replan: null, aberta: null, ass: null, rot: null, rotModelo: null, erro: '', ocupado: false, conviteOk: false };
 const CORES = { branca: '#F4F1E8', azul: '#2F6BFF', roxa: '#7B4BD6', marrom: '#7A4A2B', preta: '#17171C' };
 const ORDEM = ['branca', 'azul', 'roxa', 'marrom', 'preta'];
 const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
@@ -212,8 +212,10 @@ async function salvarRotina() {
 
 // ---------- Hoje
 const ROTULO = { video: 'Videoaula', perguntas: 'Perguntas', questoes: 'Questões', cartoes: 'Cartões' };
-const rotuloTipo = t => t.tipo === 'diagnostico' ? 'Diagnóstico · Edital inteiro' : t.tipo === 'passo' ? `Passo ${t.passo} · aula ${t.aula} · ${t.disciplina}` : t.tipo === 'revisao' ? 'Revisão de ' + plural(t.etapa, 'dia', 'dias') + ' · ' + t.disciplina : t.tipo === 'cartoes' ? 'Cartões · Revisão do dia' : ROTULO[t.tipo] + ' · ' + t.disciplina;
-const nomeTarefa = t => t.tipo === 'diagnostico' ? 'Seu ponto de partida · ' + plural(t.n, 'questão', 'questões') : t.tipo === 'video' || t.tipo === 'passo' ? t.video : t.tipo === 'cartoes' ? plural(t.n, 'cartão', 'cartões') + ' de vários assuntos'
+const rotuloTipo = t => t.tipo === 'mistas' ? 'Questões misturadas' : t.tipo === 'revisao_dia' ? 'Revisão do dia' : t.tipo === 'diagnostico' ? 'Diagnóstico · Edital inteiro' : t.tipo === 'passo' ? `Passo ${t.passo} · aula ${t.aula} · ${t.disciplina}` : t.tipo === 'revisao' ? 'Revisão de ' + plural(t.etapa, 'dia', 'dias') + ' · ' + t.disciplina : t.tipo === 'cartoes' ? 'Cartões · Revisão do dia' : ROTULO[t.tipo] + ' · ' + t.disciplina;
+const nomeTarefa = t => t.tipo === 'mistas' ? plural(t.n, 'questão', 'questões') + ' de vários assuntos'
+  : t.tipo === 'revisao_dia' ? [t.n_assuntos ? plural(t.n_assuntos, 'assunto', 'assuntos') : '', t.n_cartoes ? plural(t.n_cartoes, 'cartão', 'cartões') : ''].filter(Boolean).join(' e ')
+  : t.tipo === 'diagnostico' ? 'Seu ponto de partida · ' + plural(t.n, 'questão', 'questões') : t.tipo === 'video' || t.tipo === 'passo' ? t.video : t.tipo === 'cartoes' ? plural(t.n, 'cartão', 'cartões') + ' de vários assuntos'
   : `${t.assunto} · ${t.tipo === 'perguntas' ? t.n + ' perguntas' : t.tipo === 'questoes' ? plural(t.n, 'questão', 'questões') : plural(t.n, 'item', 'itens')}`;
 const tarefaHtml = t => `<button class="tarefa ${t.feita ? 'feita' : ''}" data-ac="tarefa" data-v="${t.id}">
     <span class="bola">${t.feita ? '✓' : ''}</span>
@@ -251,30 +253,48 @@ function cartaoMissao(d) {
       : '<p>Seu plano ainda não tem assuntos publicados. Cada assunto entra na sua missão assim que a explicação e as perguntas dele ficam prontas.</p><small>O edital inteiro já aparece na aba Plano.</small>'}</div>`;
   }
   if (!m.tarefas.length) {
-    return `<div class="cartao"><div class="linha"><h2>Missão de hoje</h2><span class="chip neutro">Folga</span></div><p>Hoje é folga na sua rotina. O plano continua de onde parou, sem dívida acumulada.</p>
+    return `<div class="cartao"><div class="linha"><h2>Missão de hoje</h2><span class="chip neutro">${m.pausa ? 'Pausa' : 'Folga'}</span></div><p>${m.pausa ? 'Hoje é pausa programada. O plano continua de onde parou, e a sua sequência não quebra.' : 'Hoje é folga na sua rotina. O plano continua de onde parou, sem dívida acumulada.'}</p>
       ${m.proxima ? `<small>Se quiser adiantar, esta é a próxima tarefa da fila:</small><div class="tarefas">${tarefaHtml(m.proxima)}</div>` : ''}</div>`;
   }
   return `<div class="cartao"><div class="linha"><h2>Missão de hoje</h2><small class="num">${minOuHoras(m.total_min)}</small></div>
+    ${d.agenda && d.agenda.recuperacao ? `<small>Semana de recuperação: ${d.agenda.recuperacao.extra_min} minutos a mais por dia, por mais ${plural(d.agenda.recuperacao.faltam, 'dia', 'dias')}.</small>` : ''}
     <div class="tarefas">${m.tarefas.map(tarefaHtml).join('')}</div>
     ${m.revisao.adiadas.revisoes + m.revisao.adiadas.cartoes > 0 ? '<small>A revisão não passa de um terço do seu tempo de hoje. O que não coube volta amanhã, sem dívida acumulada.</small>' : ''}
     ${prox ? `<button class="botao" data-ac="tarefa" data-v="${prox.id}">${m.tarefas.some(t => t.feita) ? 'Continuar' : 'Começar'}</button>`
       : `<span class="chip ok" style="align-self:flex-start">Missão cumprida · janela de hoje acesa</span>${m.proxima ? `<button class="botao sec" data-ac="tarefa" data-v="${m.proxima.id}">Adiantar a próxima tarefa</button>` : ''}`}</div>`;
 }
+// As três saídas de quem ficou para trás. Servem para o cartão de quem voltou e para o botão Replanejar.
+const SAIDAS = [['mesmo_ritmo', 'Seguir no mesmo ritmo', 'A fila continua de onde parou.'], ['recuperacao', 'Semana de recuperação', '30 minutos a mais por dia, por 7 dias.'], ['reduzir', 'Reduzir minha rotina', 'Você ajusta as horas de cada dia.']];
+// Quem já está numa semana de recuperação não vê essa saída de novo.
+const opcoes = motivo => SAIDAS.filter(o => o[0] !== 'recuperacao' || !(S.d && S.d.agenda && S.d.agenda.recuperacao)).map(o => `<button class="opcao" data-ac="replan" data-v="${o[0]},${motivo}"><b>${o[1]}</b><small>${o[2]}</small></button>`).join('');
+function cartaoVolta(d) {
+  const v = d.agenda && d.agenda.volta;
+  // Na entrada ainda não há plano para replanejar.
+  if (!v || (d.missao && d.missao.entrada)) return '';
+  return `<div class="cartao luz"><h2>Você ficou ${v.dias} dias da sua rotina sem estudar</h2><p>Acontece. O seu plano é uma fila: nada ficou devendo e nada do que você fez se perde. Escolha como quer seguir.</p><div class="opcoes">${opcoes('volta')}</div></div>`;
+}
+function folhaReplan() {
+  return `<div class="veu" data-ac="replan-fecha"><div class="folha" data-ac="segura" role="dialog" aria-label="Replanejar o plano">
+    <header><div><h2>Replanejar o plano</h2><small>Nada do que você já fez se perde.</small></div><button class="elo" data-ac="replan-fecha">Fechar</button></header>
+    <div class="conversa"><div class="opcoes">${opcoes('pedido')}</div></div></div></div>`;
+}
 function telaHoje() {
   const d = S.d;
   return `<div class="topo"><div><div class="rotulo">${esc(d.mentoria.nome)}</div><h1>${saudacao()}, ${esc(primeiro(d.eu.nome))}</h1></div><span class="chip">Faixa ${d.faixa.faixa}</span></div>
     <div class="col-b">${d.entrada.concluida_hoje ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Primeira vitória</h2><p>${d.entrada.total ? 'Você concluiu a metodologia.' : 'Você fez o diagnóstico.'} A matéria do edital está aberta.</p></div>` : ''}${cartaoFaixa(d)}${cartaoSemana(d.semana)}</div>
-    <div class="col-a">${cartaoMissao(d)}</div>`;
+    <div class="col-a">${cartaoVolta(d)}${cartaoMissao(d)}</div>`;
 }
 
 // ---------- Plano
 function cabPlano(titulo) {
   return `<div class="topo"><div><div class="rotulo">Plano</div><h1>${titulo}</h1></div>
-    <div class="subabas" role="tablist">${[['edital', 'Edital'], ['rotina', 'Rotina']].map(a => `<button role="tab" data-ac="sub" data-v="${a[0]}" aria-selected="${S.sub === a[0]}">${a[1]}</button>`).join('')}</div></div>`;
+    <div class="subabas" role="tablist">${[['edital', 'Edital'], ['cal', 'Calendário'], ['rotina', 'Rotina'], ['raiox', 'Raio-X']].map(a => `<button role="tab" data-ac="sub" data-v="${a[0]}" aria-selected="${S.sub === a[0]}">${a[1]}</button>`).join('')}</div></div>`;
 }
 const CHIP_AS = { concluido: ['concluído', 'ok'], no_plano: ['no plano', 'neutro'], em_producao: ['em produção', 'neutro'] };
 function telaPlano() {
   if (S.sub === 'rotina') return telaRotina();
+  if (S.sub === 'cal') return telaCalendario();
+  if (S.sub === 'raiox') return telaRaioX();
   const p = S.plano;
   if (!p) return cabPlano('Seu edital, assunto a assunto') + '<p class="espera">Carregando o edital…</p>';
   const e = p.entrada;
@@ -284,7 +304,7 @@ function telaPlano() {
     <div class="linha"><h2>Matéria do edital</h2><small class="num">${pc(p.cobertura)} coberto</small></div>
     <div>${p.disciplinas.map(d => `
       <button class="disc" data-ac="disc" data-v="${d.id}" aria-expanded="${S.aberta === d.id}">
-        <span><b>${esc(d.nome)}</b></span><small class="num">${d.concluidos} de ${d.total}</small>
+        <span><b>${esc(d.nome)}</b>${d.fraco ? ' <span class="chip">ponto fraco</span>' : ''}</span><small class="num">${d.concluidos} de ${d.total}</small>
         <span class="trilho"><b style="width:${d.pct}%"></b></span>
       </button>
       ${S.aberta === d.id ? `<div class="topicos">${d.assuntos.map(a => `
@@ -311,7 +331,118 @@ function telaRotina() {
     <div class="coluna">
       <div class="cartao"><h2>Semana cumprida</h2><p>A semana conta para o seu grau quando você faz ${pct}% da carga que declarou.</p>
         <div class="falta"><div class="linha"><span>Nesta rotina</span><b class="num">${hm(Math.ceil(tot * pct / 100))} de ${hm(tot)}</b></div><div class="trilho"><b style="width:${pct}%"></b></div></div></div>
-      <div class="cartao"><h2>Ficou para trás?</h2><p>Seu plano é uma fila: o que não foi feito hoje é a primeira tarefa de amanhã, sem dívida acumulada.</p></div>
+      <div class="cartao"><div class="linha"><h2>Pausas programadas</h2><b class="num">${S.d.agenda ? S.d.agenda.pausas_no_mes : 0} de ${S.d.agenda ? S.d.agenda.pausas_limite : 7} no mês</b></div><p>Viagem, plantão dobrado, doença. O plano pula os dias de pausa e a sua sequência não quebra.</p><button class="botao sec" data-ac="vai-mes">Marcar no calendário</button></div>
+      <div class="cartao"><h2>Ficou para trás?</h2><p>Seu plano é uma fila: o que não foi feito hoje é a primeira tarefa de amanhã, sem dívida acumulada.</p>${S.d.agenda && S.d.agenda.recuperacao ? `<small>Você está numa semana de recuperação: ${S.d.agenda.recuperacao.extra_min} minutos a mais por dia, por mais ${plural(S.d.agenda.recuperacao.faltam, 'dia', 'dias')}.</small>` : ''}<button class="botao sec" data-ac="replanejar">Replanejar meu plano</button></div>
+    </div></div></div>`;
+}
+
+// ---------- Calendário: a semana (com a previsão dos próximos dias) e o mês (até quatro semanas à frente)
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const bloco = t => `<div class="bloco ${t.feita ? 'ok' : ''}"><span class="tipo">${esc(rotuloTipo(t))}</span><span>${esc(nomeTarefa(t))}</span><span class="linha"><small class="num">${t.min} min</small>${t.movivel ? `<button class="elo" data-ac="cal-mover" data-v="${t.id}">Mover</button>` : ''}</span></div>`;
+function calSemana(dias) {
+  const c = S.cal;
+  return `<div class="cal-sem">${dias.map((d, i) => {
+    const tot = d.tarefas.reduce((x, t) => x + t.min, 0), hoje = d.quando === 'hoje';
+    let estado = '', corpo = '';
+    if (d.quando === 'passado') {
+      estado = d.antes_da_matricula ? '' : d.estudou ? '<span class="chip">Janela acesa</span>' : d.pausa ? '<span class="chip neutro">Pausa</span>' : '<span class="chip neutro">Sem estudo</span>';
+      corpo = `<small>${d.antes_da_matricula ? 'Antes da sua entrada na mentoria.' : d.estudou ? (d.min_feitos ? minOuHoras(d.min_feitos) + ' de estudo.' : 'Estudo registrado.') : d.pausa ? 'Pausa programada.' : 'Nada ficou devendo. A fila seguiu para o dia seguinte.'}</small>`;
+    } else {
+      estado = hoje ? '<span class="chip ok">Hoje</span>' : d.pausa ? '<span class="chip neutro">Pausa</span>' : !d.rotina ? '<span class="chip neutro">Folga</span>' : '';
+      corpo = d.tarefas.map(bloco).join('') || `<small>${d.pausa ? 'Pausa programada. O plano continua no dia seguinte.' : !d.rotina ? 'Dia de folga na sua rotina.' : 'Sem tarefas por enquanto.'}</small>`;
+    }
+    return `<div class="dia ${hoje ? 'hoje' : ''} ${d.quando === 'passado' && !d.estudou ? 'quieto' : ''}"><div class="linha"><b>${DIAS[i]}</b>${estado}</div>${d.quando !== 'passado' && d.cap ? `<small class="num">${tot ? hm(tot) : '0h'} de ${hm(d.cap)}</small>` : ''}${corpo}</div>`;
+  }).join('')}</div>
+  <small>Os próximos dias são uma previsão: ela se ajusta conforme você estuda. Mover leva a tarefa para o dia de estudo seguinte.</small>
+  ${c.recuperacao ? `<small>Semana de recuperação: ${c.recuperacao.extra_min} minutos a mais por dia, por mais ${plural(c.recuperacao.faltam, 'dia', 'dias')}.</small>` : ''}`;
+}
+function calMes() {
+  const c = S.cal, vivos = c.mes.filter(d => d.quando !== 'longe' && d.dia.slice(0, 7) >= c.hoje.slice(0, 7)), meses = [...new Set(vivos.map(d => d.dia.slice(0, 7)))];
+  const nome = m => MESES[+m.slice(5, 7) - 1];
+  const cel = c.mes.map(d => {
+    const n = +d.dia.slice(8), livre = d.quando === 'hoje' || d.quando === 'futuro';
+    let cls = '', info = '&nbsp;';
+    if (d.quando === 'passado') { cls = d.antes_da_matricula ? 'fora' : d.estudou ? 's' : d.pausa ? 'pausa' : ''; if (d.pausa && !d.estudou) info = 'pausa'; }
+    else if (d.quando === 'longe') cls = 'fora';
+    else { if (d.quando === 'hoje') cls = d.estudou ? 'hj s' : 'hj'; if (d.pausa) { cls += ' pausa'; info = 'pausa'; } else info = d.quando === 'hoje' ? 'hoje' : d.rotina ? hm(d.cap || d.rotina) : 'folga'; }
+    return `<button class="d ${cls}" ${livre ? `data-ac="cal-pausa" data-v="${d.dia},${d.pausa ? 0 : 1}"` : 'disabled'} aria-label="Dia ${n} de ${nome(d.dia)}${d.pausa ? ', pausa marcada' : ''}"><b>${n}</b><small>${n === 1 && d.quando !== 'longe' ? nome(d.dia).slice(0, 3) : info}</small></button>`;
+  }).join('');
+  const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+  return `<div class="cartao"><div class="linha"><h2>${maiuscula(meses.map(nome).join(' e '))}</h2><small class="num">${meses.map(m => `${c.pausas.por_mes[m] || 0} de ${c.pausas.limite} pausas em ${nome(m)}`).join(' · ')}</small></div>
+    <div class="cal-mes cab">${DIAS.map(d => `<span>${d}</span>`).join('')}</div>
+    <div class="cal-mes">${cel}</div>
+    <small>Dia aceso é dia estudado. Toque em hoje ou num dia à frente para marcar ou tirar uma pausa.</small>
+    <small>O calendário mostra as próximas 4 semanas. Mais à frente, o plano se ajusta toda semana.</small></div>`;
+}
+function telaCalendario() {
+  return `${cabPlano('Seu calendário')}<div class="col-full">
+    <div class="seg interno" role="group" aria-label="Período"><button data-ac="calmodo" data-v="semana" aria-pressed="${S.calModo === 'semana'}">Esta semana</button><button data-ac="calmodo" data-v="proxima" aria-pressed="${S.calModo === 'proxima'}">Próxima</button><button data-ac="calmodo" data-v="mes" aria-pressed="${S.calModo === 'mes'}">Mês</button></div>
+    ${!S.cal ? '<p class="espera">Montando o calendário…</p>' : S.calModo === 'mes' ? calMes() : calSemana(S.calModo === 'proxima' ? S.cal.proxima : S.cal.semana)}</div>`;
+}
+
+// ---------- Raio-X do edital: o que mais caiu nas provas reais da banca que a equipe conferiu
+const RX_NOME = [null, 'Baixa', 'Média', 'Alta', 'Muito alta'], RX_COR = [null, '#B9C7CD', '#7CC4D9', '#FFC56B', '#FF9800'], RX_CH = [null, 'neutro', 'f2', '', 'f4'];
+const RX_ORDEM = [null, 'Fica para o fim do plano.', 'Entra depois do essencial.', 'Essencial: vem logo em seguida.', 'Essencial: é por onde o seu plano começa.'];
+const RX_SIT = { f: ['Concluído', 'ok'], a: ['Em andamento', 'and'], p: ['Próximo no plano', 'prox'], '': ['Mais adiante', 'neutro'] };
+const rxTodos = () => S.rx.assuntos.slice().sort((a, b) => b.vezes - a.vezes);
+const rxLinha = (x, rk, max) => `<button class="rx-as ${rk ? '' : 'sem'} ${x.vezes ? '' : 'zero'}" data-ac="rx-abre" data-v="${x.id}">${rk ? `<span class="rk num">${rk}</span>` : ''}<span class="nm">${esc(x.nome)}${rk ? `<small>${esc(x.disciplina)}</small>` : ''}</span><span class="vz num">${x.vezes ? x.vezes + '×' : 'não caiu'}</span>
+  <span class="ba"><span class="trilho"><b style="width:${max ? x.vezes / max * 100 : 0}%;background:${RX_COR[x.faixa]}"></b></span><span class="chip ${RX_CH[x.faixa]}">${RX_NOME[x.faixa]}</span><span class="chip ${RX_SIT[x.estado][1]}">${RX_SIT[x.estado][0]}</span></span></button>`;
+const rxPorque = () => `<div class="cartao"><h2>Por que o seu plano segue esta ordem</h2>
+    <div class="rx-porque"><div><b>Quem tem mais questões aparece mais</b>A disciplina que pesa mais na prova volta mais vezes no seu ciclo.</div><div><b>O que mais cai vem primeiro</b>Em cada disciplina você vê primeiro os assuntos que a banca mais cobrou, depois os outros, na ordem do edital.</div><div><b>Nada fica de fora</b>Assunto que nunca caiu continua no plano, no fim da fila. O Raio-X muda a ordem, não o conteúdo.</div>${S.rx && S.rx.fraco ? `<div><b>O seu ponto fraco volta mais vezes</b>${esc((S.rx.assuntos.find(x => x.disciplina_id === S.rx.fraco) || {}).disciplina || 'A disciplina')} foi onde você acertou menos no diagnóstico. Ela ganha mais sessões no seu ciclo.</div>` : ''}</div>
+    <small>Os números vêm das provas reais da banca enviadas pela equipe pedagógica. Cada questão é classificada por assunto, e uma pessoa confere. Com poucas provas, a amostra é pequena e a ordem pode mudar quando entrarem outras.</small></div>`;
+function telaRaioX() {
+  const r = S.rx;
+  if (!r) return `${cabPlano('O que mais cai na sua prova')}<p class="espera">Montando o Raio-X…</p>`;
+  if (!r.provas.length) return `${cabPlano('O que mais cai na sua prova')}<div class="col-full">
+    <div class="cartao"><div class="linha"><h2>Raio-X do edital</h2><span class="chip neutro">Em preparação</span></div><p>O Raio-X aparece quando a equipe conferir as primeiras provas da banca. Enquanto isso, o seu plano segue a ordem do edital, com as disciplinas que pesam mais aparecendo mais vezes.</p></div>${rxPorque()}</div>`;
+  const T = rxTodos(), tot = T.reduce((a, x) => a + x.vezes, 0), cobr = T.filter(x => x.vezes).length, max = T[0].vezes;
+  const fx = [4, 3, 2, 1].map(f => { const l = T.filter(x => x.faixa === f), v = l.reduce((a, x) => a + x.vezes, 0), cob = l.filter(x => x.vezes).map(x => x.vezes);
+    const de = cob.length ? Math.min(...cob) : 0, ate = cob.length ? Math.max(...cob) : 0;
+    return { f, n: l.length, v, pct: tot ? Math.round(v / tot * 100) : 0, feitos: l.filter(x => x.estado === 'f').length, txt: !cob.length ? 'ainda não caiu' : f === 1 ? 'até ' + plural(ate, 'vez', 'vezes') : de === ate ? plural(de, 'vez', 'vezes') : `de ${de} a ${ate} vezes` }; }).filter(z => z.n);
+  const falta = x => !S.rxFalta || x.estado !== 'f';
+  const lista = (S.rxF ? T.filter(x => x.faixa === S.rxF) : T.slice(0, 10)).filter(falta);
+  const discs = [...new Map(r.assuntos.map(x => [x.disciplina_id, x.disciplina])).entries()], dsel = S.rxD || discs[0][0];
+  const da = T.filter(x => x.disciplina_id === dsel), dmax = Math.max(1, ...da.map(x => x.vezes)), dl = da.filter(falta), dv = da.reduce((a, x) => a + x.vezes, 0), top3 = da.slice(0, 3).reduce((a, x) => a + x.vezes, 0);
+  const vazio = '<small>Você já concluiu tudo o que está aqui.</small>';
+  const altas = fx.filter(z => z.f >= 3);
+  return `${cabPlano('O que mais cai na sua prova')}<div class="col-full">
+    <div class="cartao">
+      <div class="linha"><h2>Raio-X do edital</h2></div>
+      <p>Cada questão das provas anteriores da banca foi ligada a um assunto do seu edital. O que mais se repete vem primeiro no seu plano.</p>
+      <div class="medidores"><div><b class="num">${r.provas.length}</b><span>${r.provas.length === 1 ? 'prova da banca analisada' : 'provas da banca analisadas'}</span></div><div><b class="num">${tot}</b><span>${tot === 1 ? 'questão classificada por assunto' : 'questões classificadas por assunto'}</span></div><div><b class="num">${cobr} de ${T.length}</b><span>assuntos já foram cobrados</span></div></div>
+    </div>
+    <div class="cartao">
+      <h2>${altas.reduce((a, z) => a + z.n, 0)} dos ${T.length} assuntos respondem por ${altas.reduce((a, z) => a + z.pct, 0)}% das questões</h2>
+      <div class="rx-pilha" role="img" aria-label="Parte das questões em cada faixa de frequência">${fx.map(z => `<i style="width:${tot ? z.v / tot * 100 : 0}%;background:${RX_COR[z.f]}"></i>`).join('')}</div>
+      <div class="rx-fx">${fx.map(z => `<button style="border-top-color:${RX_COR[z.f]}" data-ac="rx-faixa" data-v="${z.f}" aria-pressed="${S.rxF === z.f}"><b>${RX_NOME[z.f]}</b><span>${z.txt}</span><span class="g num">${z.pct}%</span><span>das questões, em ${plural(z.n, 'assunto', 'assuntos')}</span><div class="trilho verde"><b style="width:${z.feitos / z.n * 100}%"></b></div><span>você concluiu ${z.feitos} de ${z.n}</span></button>`).join('')}</div>
+      <small>Toque numa faixa para ver os assuntos dela.</small>
+    </div>
+    <div class="duas">
+      <div class="cartao">
+        <div class="linha"><h2>${S.rxF ? `Frequência ${RX_NOME[S.rxF].toLowerCase()}: ${plural(lista.length, 'assunto', 'assuntos')}` : T.length > 10 ? 'Os 10 assuntos mais cobrados' : 'Os assuntos, do mais cobrado ao menos cobrado'}</h2></div>
+        <div class="modelos"><button class="chip ${S.rxFalta ? 'sel' : 'neutro'}" data-ac="rx-falta" aria-pressed="${S.rxFalta}">Só o que falta estudar</button>${S.rxF ? `<button class="chip neutro" data-ac="rx-faixa" data-v="${S.rxF}">Ver todas as faixas</button>` : ''}</div>
+        <div>${lista.length ? lista.map((x, k) => rxLinha(x, S.rxF ? k + 1 : T.indexOf(x) + 1, max)).join('') : vazio}</div>
+      </div>
+      <div class="cartao">
+        <h2>Por disciplina</h2>
+        <div class="modelos" role="group" aria-label="Disciplina">${discs.map(d => `<button class="chip ${dsel === d[0] ? 'sel' : 'neutro'}" data-ac="rx-disc" data-v="${d[0]}" aria-pressed="${dsel === d[0]}">${esc(d[1])}</button>`).join('')}</div>
+        <div class="medidores" style="grid-template-columns:1fr 1fr"><div><b class="num">${dv}</b><span>${dv === 1 ? 'questão analisada desta disciplina' : 'questões analisadas desta disciplina'}</span></div>${da.length > 3 ? `<div><b class="num">${dv ? Math.round(top3 / dv * 100) + '%' : '0%'}</b><span>delas vêm dos 3 assuntos mais cobrados</span></div>` : `<div><b class="num">${da.filter(x => x.vezes).length} de ${da.length}</b><span>assuntos desta disciplina já foram cobrados</span></div>`}</div>
+        <div>${dl.length ? dl.map(x => rxLinha(x, 0, dmax)).join('') : vazio}</div>
+      </div>
+    </div>
+    ${rxPorque()}
+  </div>`;
+}
+function folhaRaioX() {
+  const r = S.rx, x = r.assuntos.find(y => y.id === S.rxAb); if (!x) return '';
+  const n = r.provas.length, pp = r.provas.map(p => x.por_prova[p.id] || 0), mx = Math.max(1, ...pp);
+  return `<div class="veu" data-ac="rx-fecha"><div class="folha" data-ac="segura" role="dialog" aria-label="Detalhe do assunto">
+    <header><div><small>${esc(x.disciplina)}</small><h2>${esc(x.nome)}</h2></div><button class="elo" data-ac="rx-fecha">Fechar</button></header>
+    <div class="conversa">
+      <div class="modelos"><span class="chip ${RX_CH[x.faixa]}">Frequência ${RX_NOME[x.faixa].toLowerCase()}</span><span class="chip ${RX_SIT[x.estado][1]}">${RX_SIT[x.estado][0]}</span></div>
+      <p>${x.vezes ? `Caiu <b>${plural(x.vezes, 'vez', 'vezes')}</b> ${n === 1 ? 'na prova analisada' : `nas ${n} provas analisadas`}. ${RX_ORDEM[x.faixa]}` : `Está no edital, mas não caiu ${n === 1 ? 'na prova analisada' : `em nenhuma das ${n} provas analisadas`}. Fica para o fim do plano, e você não deixa de ver.`}</p>
+      ${x.vezes ? `<div>${r.provas.map((p, j) => `<div class="rx-pv"><span>${esc(p.nome)}</span><span class="trilho"><b style="width:${pp[j] / mx * 100}%"></b></span><b class="num">${pp[j]}×</b></div>`).join('')}</div>` : ''}
+      <button class="botao sec" data-ac="rx-assunto" data-v="${x.id}">Abrir o assunto</button>
     </div></div></div>`;
 }
 
@@ -508,7 +639,10 @@ function asItens(a) {
       <button class="botao" data-ac="it-prox">${resp.length === L.lista.length && !(L.rever && L.i < L.lista.length - 1) ? 'Ver o resultado' : L.tipo === 'revisao' ? 'Próximo item' : 'Próxima questão'}</button>` : ''}`;
 }
 function asLoteFim(a) {
-  const f = a.lote.fim, erros = f.total - f.certas, x = a.d.assunto;
+  const f = a.lote.fim, erros = f.total - f.certas, x = a.d && a.d.assunto;
+  if (f.tipo === 'mista') return `<div class="feito-g"><i></i><span class="chip ok">Questões misturadas feitas</span><h1>${f.certas} de ${f.total} certas</h1>
+      <p class="suave">${erros ? 'O que você errou volta primeiro na revisão do assunto.' : 'Nenhum erro desta vez.'}</p></div>
+    <button class="botao" data-ac="as-fecha">${rotVolta()}</button>`;
   if (f.tipo === 'tarefa') return `<div class="feito-g"><i></i><span class="chip ok">Questões concluídas</span><h1>${f.certas} de ${f.total} certas</h1>
       <p class="suave">${erros ? `${plural(erros, 'item foi', 'itens foram')} para o seu caderno de erros e ${erros === 1 ? 'volta' : 'voltam'} na revisão.` : 'Nenhum erro desta vez.'}${f.revisao_em !== null ? ` Este assunto volta na sua revisão ${emDias(f.revisao_em)}.` : ''}</p></div>
     <button class="botao" data-ac="as-fecha">${rotVolta()}</button><button class="botao sec" data-ac="as-volta">Ver o assunto</button>`;
@@ -536,6 +670,9 @@ function asCartoes(a) {
 function telaAss() {
   const a = S.ass;
   const anima = a.anima ? '' : ' parada'; a.anima = false;
+  if (a.modo === 'mistas') return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button>
+      <div><small style="color:var(--luz);font-weight:700">Vários assuntos</small><h2 style="margin-top:4px">Questões misturadas</h2></div></header>
+    <div class="miolo"><div class="corpo">${a.tela === 'lfim' ? asLoteFim(a) : asItens(a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
   if (a.modo === 'cartoes') return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button>
       <div><small style="color:var(--luz);font-weight:700">Revisão do dia</small><h2 style="margin-top:4px">Cartões de hoje</h2></div></header>
     <div class="miolo"><div class="corpo">${asCartoes(a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
@@ -623,7 +760,7 @@ function render() {
     <div class="area">
       <main class="tela">${telas[S.aba]()}</main>
       ${desk ? '' : `<nav class="abas" aria-label="Abas">${botoes}</nav>`}
-      ${S.ass ? telaAss() : ''}
+      ${S.ass ? telaAss() : ''}${S.replan ? folhaReplan() : ''}${S.rxAb && S.rx ? folhaRaioX() : ''}
     </div>`;
   if (S.manter) document.querySelector('.tela').scrollTop = rolagem;
   S.manter = false;
@@ -647,14 +784,14 @@ async function pegaInicio() {
 }
 // Atualiza os números por trás (missão, semana, faixa) sem tirar o aluno de onde está.
 async function atualizaFundo() {
-  try { if (!(await pegaInicio())) return; if (S.aba === 'plano') S.plano = await api('plano'); if (S.aba === 'evolucao') S.evo = await api('evolucao'); if (S.aba === 'simulados') S.sim = await api('simulados'); } catch (e) { return; }
+  try { if (!(await pegaInicio())) return; if (S.aba === 'plano') { S.plano = await api('plano'); if (S.sub === 'cal') S.cal = await api('calendario'); } if (S.aba === 'evolucao') S.evo = await api('evolucao'); if (S.aba === 'simulados') S.sim = await api('simulados'); } catch (e) { return; }
   S.manter = true; S.manterVideo = true; render();
 }
 async function abreAba(a) {
   S.aba = a; S.ass = null; vidFecha(); render();
   try {
     if (!(await pegaInicio())) return;
-    if (a === 'plano') S.plano = await api('plano');
+    if (a === 'plano') { S.plano = await api('plano'); if (S.sub === 'cal') S.cal = await api('calendario'); if (S.sub === 'raiox') S.rx = await api('raiox'); }
     else if (a === 'evolucao') S.evo = await api('evolucao');
     else if (a === 'simulados') S.sim = await api('simulados');
   } catch (e) { torrada(e.message); return; }
@@ -740,6 +877,52 @@ async function proxDiag() {
   if (S.ass === a) render();
 }
 
+// ---------- Calendário, pausas, replanejar, Raio-X e questões misturadas: ações
+async function carregaSub() {
+  const s = S.sub;
+  try { if (s === 'cal') S.cal = await api('calendario'); else if (s === 'raiox') S.rx = await api('raiox'); else return; }
+  catch (e) { torrada(e.message); return; }
+  if (S.aba === 'plano' && S.sub === s && !S.ass) { S.manter = true; render(); }
+}
+async function pausaDia(v) {
+  const [dia, marca] = v.split(',');
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try { S.cal = await api('pausa', { dia, marca: marca === '1' }); torrada(marca === '1' ? 'Pausa marcada. O plano pula esse dia.' : 'Pausa retirada.'); atualizaFundo(); }
+  catch (e) { torrada(e.message); }
+  S.ocupado = false; S.manter = true; render();
+}
+async function moverTarefa(id) {
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try {
+    const r = await api('mover', { tarefa_id: id }); S.cal = r;
+    const k = r.semana.concat(r.proxima).findIndex(d => d.dia === r.movida_para);
+    torrada(k < 0 ? 'Tarefa movida para mais à frente.' : 'Tarefa movida para ' + ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'][k % 7] + (k > 6 ? ' da próxima semana.' : '.'));
+  } catch (e) { torrada(e.message); }
+  S.ocupado = false; S.manter = true; render();
+}
+async function replaneja(v) {
+  const [saida, motivo] = v.split(',');
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try {
+    await api('replanejar', { saida, motivo });
+    S.replan = null;
+    torrada({ mesmo_ritmo: 'Combinado. A fila continua de onde parou.', recuperacao: 'Semana de recuperação ligada: 30 minutos a mais por dia, por 7 dias.', reduzir: 'Ajuste as horas de cada dia e salve a rotina.' }[saida]);
+    if (saida === 'reduzir') { S.sub = 'rotina'; S.rot = null; S.ocupado = false; abreAba('plano'); return; }
+    await atualizaFundo();
+  } catch (e) { torrada(e.message); }
+  S.ocupado = false; S.manter = true; render();
+}
+async function abreMistas(n) {
+  vidFecha();
+  const a = S.ass = { modo: 'mistas', id: null, d: null, tela: 'itens', lote: null, erro: '', anima: true }; render();
+  try { montaLote(a, await api('mistas-iniciar', { n })); if (a.lote.fim) a.tela = 'lfim'; }
+  catch (e) { a.erro = e.message; }
+  if (S.ass === a) render();
+}
+
 // ---------- Assunto: ações
 async function abreAssunto(id, foco) {
   vidFecha();
@@ -818,7 +1001,7 @@ function proximoItem() {
   const a = S.ass, L = a.lote;
   if (L.lista.every(x => x.resposta !== undefined)) {
     if (L.rever && L.i < L.lista.length - 1) { L.i++; render(); return; }
-    if (!L.fim) { voltaAoAssunto(); return; }
+    if (!L.fim) { if (a.modo === 'mistas') ACOES['as-fecha'](); else voltaAoAssunto(); return; }
     a.tela = 'lfim'; render(); if (!L.rever) atualizaFundo(); return;
   }
   const depois = L.lista.findIndex((x, k) => k > L.i && x.resposta === undefined);
@@ -851,13 +1034,14 @@ async function voltaAoAssunto() {
 // ---------- Eventos
 const ACOES = {
   aba: v => { if (abaLigada(ABAS.find(a => a[0] === v))) { try { history.replaceState(null, '', location.pathname + location.search + (v === 'hoje' ? '' : '#' + v)); } catch (e) {} abreAba(v); } },
-  sub: v => { S.sub = v; S.rot = null; S.manter = false; render(); },
+  sub: v => { S.sub = v; S.rot = null; S.manter = false; render(); carregaSub(); },
   disc: v => { S.aberta = S.aberta === v ? null : v; S.manter = true; render(); },
   assunto: v => abreAssunto(v),
   tarefa: v => {
     const m = S.d.missao, t = m.tarefas.concat(m.proxima ? [m.proxima] : []).find(x => x.id === v);
     if (!t) return;
-    if (t.tipo === 'diagnostico') abreDiag();
+    if (t.tipo === 'mistas') { if (t.feita) torrada('As questões misturadas de hoje já foram feitas.'); else abreMistas(t.n); }
+    else if (t.tipo === 'diagnostico') abreDiag();
     else if (t.tipo === 'passo') abrePasso(t.passo, t.feita ? null : t.videoaula_id);
     else if (t.tipo === 'cartoes') { if (t.feita) torrada('Os cartões de hoje já foram revisados.'); else abreCartoes(); }
     else if (t.tipo === 'revisao') abreRevisao(t.revisao_id, t.assunto_id);
@@ -879,6 +1063,20 @@ const ACOES = {
   'ct-vira': () => { const c = S.ass && S.ass.cart; if (c && !c.virado) { c.virado = true; render(); } },
   'ct-nota': avaliaCartao,
   'as-fecha': () => { vidFecha(); S.ass = null; abreAba(S.aba); },
+  calmodo: v => { S.calModo = v; S.manter = true; render(); },
+  'vai-mes': () => { S.sub = 'cal'; S.calModo = 'mes'; S.rot = null; render(); carregaSub(); },
+  'cal-pausa': pausaDia,
+  'cal-mover': moverTarefa,
+  replanejar: () => { S.replan = true; S.manter = true; render(); },
+  'replan-fecha': () => { S.replan = null; S.manter = true; render(); },
+  replan: replaneja,
+  segura: () => {},
+  'rx-faixa': v => { S.rxF = S.rxF === +v ? 0 : +v; S.manter = true; render(); },
+  'rx-falta': () => { S.rxFalta = !S.rxFalta; S.manter = true; render(); },
+  'rx-disc': v => { S.rxD = v; S.manter = true; render(); },
+  'rx-abre': v => { S.rxAb = v; S.manter = true; render(); },
+  'rx-fecha': () => { S.rxAb = null; S.manter = true; render(); },
+  'rx-assunto': v => { S.rxAb = null; abreAssunto(v); },
   'termo-aceitar': aceitarTermo,
   'boas-ok': boasOk,
   passo: v => abrePasso(v),

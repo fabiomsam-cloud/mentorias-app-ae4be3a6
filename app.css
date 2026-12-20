@@ -64,3 +64,8 @@ button.passo:disabled { cursor: default; }
 .passo small.num { font-weight: 700; color: var(--texto); white-space: nowrap; }
 .dois button.sel-n, .alts button.sel-n, .botao.sec.sel-n { border-color: var(--azul); background: var(--azul-fraco); box-shadow: inset 0 0 0 1px var(--azul); }
 .as-vid:disabled { opacity: .55; cursor: default; }
+
+/* Calendário: no celular, dia que já passou sem estudo ocupa uma linha só. */
+.cal-sem .dia.quieto { padding-top: 10px; padding-bottom: 10px; }
+.cal-sem .dia.quieto > small { display: none; }
+.desk .cal-sem .dia.quieto > small { display: block; }
