@@ -1,4 +1,4 @@
-// App do aluno das mentorias Elite. Primeira versão: entrar, rotina, missão do dia, videoaula, perguntas, plano e evolução.
+// App do aluno das mentorias Elite: entrar, termo, boas-vindas, rotina, diagnóstico, passos da metodologia, missão do dia, assunto, plano e evolução.
 // O app nunca lê o banco direto: tudo passa pela função "app", que só devolve o que é do aluno que entrou.
 const CONFIG = {
   funcao: 'https://pqvxoxxuzowvzpeuonsq.supabase.co/functions/v1/app',
@@ -11,6 +11,8 @@ const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 // No computador de desenvolvimento a página só fala com o servidor local, que repassa os pedidos.
 const BASE_FUNCAO = LOCAL ? '/api' : CONFIG.funcao;
 const BASE_AUTH = LOCAL ? '/auth' : CONFIG.auth;
+// Só no computador de desenvolvimento: ?mentoria=slug abre outra mentoria, para os testes não tocarem na mentoria de verdade.
+if (LOCAL) { const m = new URLSearchParams(location.search).get('mentoria'); if (m) CONFIG.mentoria = m; }
 
 // ---------- Sessão
 let SESSAO = null;
@@ -66,7 +68,7 @@ async function api(acao, dados) {
 }
 
 // ---------- Estado e ferramentas
-const S = { tela: 'carrega', aba: 'hoje', sub: 'edital', d: null, plano: null, evo: null, aberta: null, ass: null, rot: null, rotModelo: null, erro: '', ocupado: false, conviteOk: false };
+const S = { tela: 'carrega', aba: 'hoje', sub: 'edital', d: null, plano: null, evo: null, sim: null, aberta: null, ass: null, rot: null, rotModelo: null, erro: '', ocupado: false, conviteOk: false };
 const CORES = { branca: '#F4F1E8', azul: '#2F6BFF', roxa: '#7B4BD6', marrom: '#7A4A2B', preta: '#17171C' };
 const ORDEM = ['branca', 'azul', 'roxa', 'marrom', 'preta'];
 const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
@@ -79,6 +81,8 @@ const ICO = {
   evolucao: '<path d="M3 17l5-5 4 3 8-9M15 6h5v5"/>',
 };
 const ABAS = [['hoje', 'Hoje', true], ['plano', 'Plano', true], ['simulados', 'Simulados', false], ['comunidade', 'Comunidade', false], ['evolucao', 'Evolução', true]];
+// A aba Simulados abre quando a mentoria tem diagnóstico; a Comunidade ainda não existe.
+const abaLigada = a => a[2] || (a[0] === 'simulados' && !!(S.d && S.d.entrada && S.d.entrada.diagnostico));
 const el = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hm = m => m ? Math.floor(m / 60) + 'h' + (m % 60 ? String(m % 60).padStart(2, '0') : '') : '0h';
@@ -145,6 +149,42 @@ async function sair() {
   location.replace(location.pathname);
 }
 
+// ---------- Termo e boas-vindas: vêm antes de tudo, uma vez só
+function telaTermo() {
+  const t = S.d.entrada.termo, r = t.resultado;
+  return `<div class="porta">${marca}<section class="cartao"><div class="rot">${esc(S.d.mentoria.nome)}</div><h1>${esc(t.titulo)}</h1>
+      <p class="suave">Leia antes de começar. Você só precisa aceitar uma vez.</p>
+      <div class="termo-texto" tabindex="0">${esc(t.texto)}</div>
+      <label class="marca-c"><input type="checkbox" id="t-aceito"><span>Li e aceito o termo.</span></label>
+      ${r ? `<div class="termo-extra"><h2>${esc(r.titulo)}</h2><div class="termo-texto curto" tabindex="0">${esc(r.texto)}</div>
+        <label class="marca-c"><input type="checkbox" id="t-resultado"><span>Autorizo. Esta autorização é opcional e não muda o seu acesso.</span></label></div>` : ''}
+      <p class="erro-f" id="t-erro" role="alert"></p>
+      <button class="botao" data-ac="termo-aceitar">Aceitar e continuar</button>
+      <button class="botao sec" data-ac="sair">Sair</button></section></div>`;
+}
+async function aceitarTermo() {
+  if (S.ocupado) return;
+  const erro = el('t-erro'), res = el('t-resultado');
+  if (!el('t-aceito').checked) { erro.textContent = 'Marque que leu e aceita o termo para continuar.'; return; }
+  S.ocupado = true; erro.textContent = '';
+  try { await api('termo-aceitar', { versao: S.d.entrada.termo.versao, aceito: true, resultado: !!(res && res.checked) }); S.ocupado = false; await carregaInicio(); return; }
+  catch (e) { const x = el('t-erro'); if (x) x.textContent = e.message; else torrada(e.message); }
+  S.ocupado = false;
+}
+function telaBoas() {
+  const b = S.d.entrada.boas_vindas;
+  return `<div class="porta">${marca}<section class="cartao luz"><div class="rot">${esc(S.d.mentoria.nome)}</div><h1>Bem-vindo, ${esc(primeiro(S.d.eu.nome))}</h1>
+      <div class="as-tela"><iframe src="${CONFIG.player}/embed/${encodeURIComponent(b.codigo || '')}" title="Vídeo de boas-vindas" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
+      <small>${esc(b.titulo)}${b.duracao_seg ? ' · ' + Math.max(1, Math.round(b.duracao_seg / 60)) + ' min' : ''}</small>
+      <button class="botao" data-ac="boas-ok">Continuar</button></section></div>`;
+}
+async function boasOk() {
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try { await api('boas-vindas-ok'); S.ocupado = false; await carregaInicio(); return; } catch (e) { torrada(e.message); }
+  S.ocupado = false;
+}
+
 // ---------- Rotina (primeiro acesso e aba Plano)
 function rotinaCampos() {
   const tot = S.rot.reduce((a, b) => a + b, 0);
@@ -172,15 +212,24 @@ async function salvarRotina() {
 
 // ---------- Hoje
 const ROTULO = { video: 'Videoaula', perguntas: 'Perguntas', questoes: 'Questões', cartoes: 'Cartões' };
-const rotuloTipo = t => t.tipo === 'revisao' ? 'Revisão de ' + plural(t.etapa, 'dia', 'dias') + ' · ' + t.disciplina : t.tipo === 'cartoes' ? 'Cartões · Revisão do dia' : ROTULO[t.tipo] + ' · ' + t.disciplina;
-const nomeTarefa = t => t.tipo === 'video' ? t.video : t.tipo === 'cartoes' ? plural(t.n, 'cartão', 'cartões') + ' de vários assuntos'
+const rotuloTipo = t => t.tipo === 'diagnostico' ? 'Diagnóstico · Edital inteiro' : t.tipo === 'passo' ? `Passo ${t.passo} · aula ${t.aula} · ${t.disciplina}` : t.tipo === 'revisao' ? 'Revisão de ' + plural(t.etapa, 'dia', 'dias') + ' · ' + t.disciplina : t.tipo === 'cartoes' ? 'Cartões · Revisão do dia' : ROTULO[t.tipo] + ' · ' + t.disciplina;
+const nomeTarefa = t => t.tipo === 'diagnostico' ? 'Seu ponto de partida · ' + plural(t.n, 'questão', 'questões') : t.tipo === 'video' || t.tipo === 'passo' ? t.video : t.tipo === 'cartoes' ? plural(t.n, 'cartão', 'cartões') + ' de vários assuntos'
   : `${t.assunto} · ${t.tipo === 'perguntas' ? t.n + ' perguntas' : t.tipo === 'questoes' ? plural(t.n, 'questão', 'questões') : plural(t.n, 'item', 'itens')}`;
 const tarefaHtml = t => `<button class="tarefa ${t.feita ? 'feita' : ''}" data-ac="tarefa" data-v="${t.id}">
     <span class="bola">${t.feita ? '✓' : ''}</span>
     <span><span class="tipo">${esc(rotuloTipo(t))}</span><br><span class="nome">${esc(nomeTarefa(t))}</span></span>
     <small class="num">${t.min} min</small></button>`;
+// O que falta para a matéria abrir, nas palavras da tela.
+const oQueFalta = e => { const dg = e.diagnostico && !e.diagnostico.feito, ps = e.passos.some(p => !p.completo); return dg && ps ? 'o diagnóstico e a metodologia' : dg ? 'o diagnóstico' : 'a metodologia'; };
 function cartaoFaixa(d) {
-  const f = d.faixa, s = d.semana;
+  const f = d.faixa, s = d.semana, e = d.entrada;
+  if (e.travada) {
+    const n = e.passos.filter(p => p.total).length;
+    return `<div class="cartao luz">${faixa(f.faixa, f.grau)}
+      ${e.total ? `<div class="falta"><div class="linha"><span>Primeira vitória: concluir ${n === 3 ? 'os 3 passos' : 'a metodologia'}</span><b class="num">${e.feitas}/${e.total}</b></div><div class="trilho"><b style="width:${e.feitas / e.total * 100}%"></b></div></div>`
+        : '<div class="falta"><div class="linha"><span>Primeira vitória: fazer o diagnóstico</span></div></div>'}
+      <small>A matéria do edital abre quando você terminar ${oQueFalta(e)}.</small></div>`;
+  }
   const semanaPct = s.meta_min ? Math.min(100, Math.round(s.feito_min / s.meta_min * 100)) : 0;
   return `<div class="cartao luz">${faixa(f.faixa, f.grau)}
     ${f.grau < 4 ? `<div class="falta"><div class="linha"><span>Próximo grau</span><b>falta 1 semana cumprida</b></div><div class="trilho"><b style="width:${semanaPct}%"></b></div></div>`
@@ -214,7 +263,7 @@ function cartaoMissao(d) {
 function telaHoje() {
   const d = S.d;
   return `<div class="topo"><div><div class="rotulo">${esc(d.mentoria.nome)}</div><h1>${saudacao()}, ${esc(primeiro(d.eu.nome))}</h1></div><span class="chip">Faixa ${d.faixa.faixa}</span></div>
-    <div class="col-b">${cartaoFaixa(d)}${cartaoSemana(d.semana)}</div>
+    <div class="col-b">${d.entrada.concluida_hoje ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Primeira vitória</h2><p>${d.entrada.total ? 'Você concluiu a metodologia.' : 'Você fez o diagnóstico.'} A matéria do edital está aberta.</p></div>` : ''}${cartaoFaixa(d)}${cartaoSemana(d.semana)}</div>
     <div class="col-a">${cartaoMissao(d)}</div>`;
 }
 
@@ -228,13 +277,9 @@ function telaPlano() {
   if (S.sub === 'rotina') return telaRotina();
   const p = S.plano;
   if (!p) return cabPlano('Seu edital, assunto a assunto') + '<p class="espera">Carregando o edital…</p>';
-  const temTrilha = p.passos.some(x => x.aulas);
-  return `${cabPlano('Seu edital, assunto a assunto')}
-  <div class="col-b"><div class="cartao">
-    <div class="linha"><h2>Metodologia</h2><span class="chip neutro">${temTrilha ? 'Em breve no app' : 'Em preparação'}</span></div>
-    <div>${p.passos.map(x => `<div class="passo"><span class="n">${x.n}</span><span><b>${esc(x.nome)}</b><br><small>${x.aulas ? x.aulas + ' aulas' : 'Aulas em preparação'}</small></span><small></small></div>`).join('')}</div>
-    <small>Os três passos da metodologia entram aqui. Enquanto não entram, a matéria do edital fica aberta.</small>
-  </div></div>
+  const e = p.entrada;
+  return `${cabPlano(e.travada && e.total ? 'Primeiro, a metodologia' : 'Seu edital, assunto a assunto')}
+  <div class="col-b">${cartaoMetodologia(e)}</div>
   <div class="col-a"><div class="cartao">
     <div class="linha"><h2>Matéria do edital</h2><small class="num">${pc(p.cobertura)} coberto</small></div>
     <div>${p.disciplinas.map(d => `
@@ -244,8 +289,18 @@ function telaPlano() {
       </button>
       ${S.aberta === d.id ? `<div class="topicos">${d.assuntos.map(a => `
         <button class="topico ${a.agora ? 'agora' : ''} ${a.estado === 'em_producao' ? 'prod' : ''}" data-ac="assunto" data-v="${a.id}"><span>${esc(a.nome)}</span><span class="chip ${a.agora ? '' : CHIP_AS[a.estado][1]}">${a.agora ? 'agora' : CHIP_AS[a.estado][0]}</span></button>`).join('')}</div>` : ''}`).join('')}</div>
-    <small>O edital coberto só anda quando você responde as perguntas de um assunto. Assunto em produção entra no plano assim que a explicação e as perguntas ficam prontas.</small>
+    <small>${e.travada ? `A matéria do edital abre quando você terminar ${oQueFalta(e)}. ` : ''}O edital coberto só anda quando você responde as perguntas de um assunto. Assunto em produção entra no plano assim que a explicação e as perguntas ficam prontas.</small>
   </div></div>`;
+}
+// O passo com aulas que vem logo antes deste: é ele que precisa terminar para este abrir.
+const passoAntes = (ps, p) => { const a = ps.filter(x => x.n < p.n && x.total).pop(); return a ? a.n : p.n - 1; };
+function cartaoMetodologia(e) {
+  const tem = e.total > 0, feita = tem && e.passos.every(p => p.completo);
+  const estado = p => p.completo ? (p.confirmado ? 'Você já assistiu' : 'Concluído') : p.aberto ? `${p.feitas}/${p.total}` : 'Depois do Passo ' + passoAntes(e.passos, p);
+  return `<div class="cartao ${tem && !feita ? 'luz' : ''}">
+    <div class="linha"><h2>Metodologia</h2><span class="chip ${!tem ? 'neutro' : feita ? 'ok' : ''}">${!tem ? 'Em preparação' : feita ? 'Concluída' : 'Em andamento'}</span></div>
+    <div>${e.passos.map(p => `<button class="passo ${p.total && p.completo ? 'ok' : ''}" data-ac="passo" data-v="${p.n}" ${p.total ? '' : 'disabled'}><span class="n">${p.n}</span><span><b>${esc(p.nome)}</b><br><small>${p.total ? plural(p.total, 'aula', 'aulas') : 'Aulas em preparação'}</small></span><small class="num">${p.total ? estado(p) : ''}</small></button>`).join('')}</div>
+    <small>${!tem ? 'Os três passos da metodologia entram aqui. Enquanto não entram, a matéria do edital fica aberta.' : feita ? 'Você pode rever qualquer aula quando quiser.' : 'Os passos vêm antes da matéria: é a metodologia que organiza todo o resto do seu estudo.'}</small></div>`;
 }
 function telaRotina() {
   if (!S.rot) S.rot = S.d.rotina.minutos.slice(), S.rotModelo = S.d.rotina.modelo;
@@ -273,7 +328,7 @@ function telaEvolucao() {
     <div class="medidores">
       <div><b class="num">${sm.fechadas ? sm.cumpridas + ' de ' + sm.fechadas : e.sequencia}</b><span>${sm.fechadas ? 'semanas de plano cumpridas' : (e.sequencia === 1 ? 'dia seguido de estudo' : 'dias seguidos de estudo')}</span></div>
       <div><b class="num">${pc(e.cobertura)}</b><span>do edital coberto, pelo peso</span></div>
-      <div><b class="num">${e.assuntos.concluidos} de ${e.assuntos.total}</b><span>assuntos concluídos</span></div>
+      ${e.diagnostico_pct === null || e.diagnostico_pct === undefined ? `<div><b class="num">${e.assuntos.concluidos} de ${e.assuntos.total}</b><span>assuntos concluídos</span></div>` : `<div><b class="num">${e.diagnostico_pct}%</b><span>de acerto no diagnóstico</span></div>`}
     </div>
     ${cartaoSemana(e.semana)}
   </div>
@@ -282,6 +337,88 @@ function telaEvolucao() {
       <div class="predio">${e.dias.map(x => `<i class="${x ? 's' : ''}"></i>`).join('')}</div><small>Os últimos 35 dias.</small></div>
     ${modoDesk() ? '' : `<div class="cartao"><div class="linha"><span><b>${esc(S.d.eu.nome)}</b><br><small>${esc(S.d.mentoria.nome)}</small></span><button class="pilula" data-ac="sair">Sair</button></div></div>`}
   </div>`;
+}
+
+// ---------- Simulados (por enquanto, o diagnóstico)
+const barrasDiag = f => `<div class="barras">${f.disciplinas.map(d => `<div><span>${esc(d.nome)}</span><b class="num" style="text-align:right">${d.pct}%</b><span class="trilho"><b style="width:${d.pct}%"></b></span></div>`).join('')}</div>`;
+function telaSimulados() {
+  const s = S.sim, d = s && s.diagnostico;
+  if (!s) return '<div class="topo"><div><div class="rotulo">Simulados</div><h1>Seu ponto de partida</h1></div></div><p class="espera">Carregando…</p>';
+  return `<div class="topo"><div><div class="rotulo">Simulados</div><h1>Seu ponto de partida</h1></div></div>
+  <div class="col-a">${!d ? '<div class="cartao"><div class="linha"><h2>Diagnóstico</h2><span class="chip neutro">Em preparação</span></div><small>O diagnóstico desta mentoria ainda não foi publicado.</small></div>'
+    : d.feito ? `<div class="cartao"><div class="linha"><h2>Diagnóstico</h2><span class="chip ok">Feito</span></div>
+        <small>Seu ponto de partida por disciplina. Toda evolução é comparada com ele.</small>
+        <div class="as-m"><div><b class="num">${d.resultado.pct}%</b><span>de acerto no diagnóstico</span></div><div><b class="num">${d.resultado.acertos} de ${d.resultado.itens}</b><span>questões certas</span></div></div>
+        ${barrasDiag(d.resultado)}</div>`
+    : `<div class="cartao luz"><div class="linha"><h2>Diagnóstico</h2><span class="chip">${d.em_andamento ? 'Em andamento' : 'A fazer'}</span></div>
+        <p>${plural(d.itens, 'questão', 'questões')} do edital inteiro, no formato da prova. Ele mostra de onde você está saindo.</p>
+        <button class="botao" data-ac="diag">${d.em_andamento ? 'Continuar o diagnóstico' : 'Fazer o diagnóstico'}</button></div>`}</div>
+  <div class="col-b"><div class="cartao"><div class="linha"><h2>Exame de faixa e simuladão da turma</h2><span class="chip neutro">Em breve</span></div><small>Os próximos simulados entram aqui.</small></div></div>`;
+}
+
+// ---------- Metodologia: os três passos, em vídeo, antes da matéria
+function ladoEntrada() {
+  const e = S.d.entrada, s = S.d.semana;
+  return `${e.total ? `<div class="cartao"><div class="linha"><h2>Metodologia</h2><b class="num">${e.feitas}/${e.total}</b></div><div class="trilho"><b style="width:${e.feitas / e.total * 100}%"></b></div>
+      <small>${e.travada ? `A matéria do edital abre quando você terminar ${oQueFalta(e)}.` : 'Metodologia concluída. A matéria do edital está aberta.'}</small></div>` : ''}
+    <div class="cartao"><div class="linha"><h2>Sua semana</h2><b class="num">${hm(s.feito_min)} de ${hm(s.carga_min)}</b></div><div class="trilho ${s.meta_min && s.feito_min >= s.meta_min ? 'verde' : ''}"><b style="width:${s.carga_min ? Math.min(100, s.feito_min / s.carga_min * 100) : 0}%"></b></div>
+      <small>O tempo das aulas da metodologia e do diagnóstico conta na sua semana, que vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
+}
+function psLista(a) {
+  const ps = a.met.passos, p = ps[a.n - 1];
+  const tot = p.aulas.reduce((x, v) => x + Math.round((v.duracao_seg || 0) / 60), 0);
+  return `<div class="linha" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip ${p.completo ? 'ok' : p.aberto ? '' : 'neutro'}">${p.completo ? (p.confirmado ? 'Você já assistiu' : 'Passo concluído') : p.aberto ? `${p.feitas} de ${plural(p.total, 'aula', 'aulas')}` : 'Abre depois do Passo ' + passoAntes(ps, p)}</span></div>
+    ${p.pode_confirmar ? `<div class="cartao"><h2>Já assistiu a este passo?</h2><small>Se você veio de outra turma e já assistiu às aulas de ${esc(p.nome)}, confirme aqui e siga em frente.</small><button class="botao sec" data-ac="ps-ja">Já assisti a este passo</button></div>` : ''}
+    <div class="cartao ${p.aberto && !p.completo ? 'luz' : ''}"><div class="linha"><h2>Aulas</h2><small class="num">${plural(p.total, 'aula', 'aulas')}${tot ? ' · ' + minOuHoras(tot) : ''}</small></div>
+      <div>${p.aulas.map((v, k) => `<button class="as-vid ${v.concluida ? 'visto' : ''}" data-ac="ps-vid" data-v="${k}" ${p.aberto ? '' : 'disabled'}><i>${v.concluida ? '✓' : '▶'}</i><span><b>${k + 1}. ${esc(v.titulo)}</b><small class="num">${v.duracao_seg ? Math.round(v.duracao_seg / 60) + ' min' : ''}${v.concluida ? ' · <span class="ja">aula assistida</span>' : v.segundos ? ' · assistido até ' + Math.floor(v.segundos / 60) + ' min' : ''}</small></span><small>${v.concluida ? 'Rever' : p.aberto ? 'Assistir' : ''}</small></button>`).join('')}</div>
+      <small>${p.aberto ? 'A aula fica concluída sozinha quando você assiste até o fim. O tempo conta na sua semana.' : 'Este passo abre quando você terminar o passo anterior.'}</small></div>
+    <div class="so-cel">${ladoEntrada()}</div>`;
+}
+function psVideo(a) {
+  const v = a.met.passos[a.n - 1].aulas[a.vid];
+  return `<h2>${a.vid + 1}. ${esc(v.titulo)}</h2>
+    <div class="as-tela"><iframe src="${CONFIG.player}/embed/${encodeURIComponent(v.codigo || '')}" title="Aula da metodologia" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
+    <small class="num" id="as-tempo">${tempoVideo(v)}</small>
+    <div id="as-depois">${depoisDaAula(a)}</div>`;
+}
+function depoisDaAula(a) {
+  const ps = a.met.passos, p = ps[a.n - 1], v = p.aulas[a.vid];
+  if (!v.concluida) return '<p class="nota"><b>Como esta aula conta.</b> Ela fica concluída sozinha quando você assiste até o fim, e o tempo entra nas horas da sua semana.</p>';
+  const k = p.aulas.findIndex(x => !x.concluida), vistas = p.aulas.filter(x => x.concluida).length;
+  if (k >= 0) return `<div class="cartao luz"><h2>Aula concluída</h2><p>${vistas} de ${plural(p.total, 'aula', 'aulas')} do Passo ${p.n}.</p><button class="botao" data-ac="ps-vid" data-v="${k}">Próxima aula</button><button class="botao sec" data-ac="ps-volta">Ver as aulas do passo</button></div>`;
+  const prox = ps.find(x => x.n > p.n && x.total && !x.completo);
+  return `<div class="cartao luz"><h2>Passo ${p.n} concluído</h2><p>Você terminou ${esc(p.nome)}.${prox ? ` O próximo é o Passo ${prox.n}, ${esc(prox.nome)}.` : ''}</p>
+    ${prox ? `<button class="botao" data-ac="passo" data-v="${prox.n}">Ir para o Passo ${prox.n}</button>` : ''}<button class="botao ${prox ? 'sec' : ''}" data-ac="as-fecha">${rotVolta()}</button></div>`;
+}
+
+// ---------- Diagnóstico: sem gabarito durante a prova; o resultado sai no fim, por disciplina
+function dgIntro() {
+  const d = S.d.entrada.diagnostico;
+  return `<div class="cartao luz"><h2>Seu ponto de partida</h2>
+      <p>São ${plural(d.itens, 'questão', 'questões')} do edital inteiro, no formato da prova. O diagnóstico não vale nota e você ainda não precisa saber a matéria: ele mostra de onde você está saindo, e toda a sua evolução vai ser comparada com ele.</p>
+      <div class="as-m"><div><b class="num">${d.itens}</b><span>${d.itens === 1 ? 'questão' : 'questões'}</span></div><div><b class="num">${minOuHoras(d.min)}</b><span>de tempo previsto</span></div></div>
+      <small>Se não souber uma questão, marque "Não sei": chutar atrapalha a medida. Você pode parar e continuar depois. O resultado sai no fim, por disciplina.</small>
+      <button class="botao" data-ac="dg-comeca">${d.em_andamento ? `Continuar · ${d.respondidas} de ${d.itens} respondidas` : 'Começar o diagnóstico'}</button></div>
+    <div class="so-cel">${ladoEntrada()}</div>`;
+}
+function dgItens(a) {
+  const L = a.dg.itens, q = L[a.i], feitas = L.filter(x => x.resposta !== undefined).length, ce = q.tipo === 'certo_errado', sel = v => a.sel === v ? 'sel-n' : '';
+  return `<div class="linha"><small>Questão ${a.i + 1} de ${L.length} · ${ce ? 'julgue como certo ou errado' : 'marque a alternativa correta'}</small></div>
+    <div class="trilho"><b style="width:${feitas / L.length * 100}%"></b></div>
+    ${q.apoio ? `<div class="apoio">${esc(q.apoio)}</div>` : ''}
+    <p class="enun">${esc(q.enunciado)}</p>
+    ${ce ? `<div class="dois">${[['C', 'Certo'], ['E', 'Errado']].map(o => `<button data-ac="dg-sel" data-v="${o[0]}" class="${sel(o[0])}">${o[1]}</button>`).join('')}</div>`
+      : `<div class="alts">${q.alternativas.map(o => `<button data-ac="dg-sel" data-v="${o.letra}" class="${sel(o.letra)}"><b>${o.letra}</b><span>${esc(o.texto)}</span></button>`).join('')}</div>`}
+    <button class="botao sec ${sel('-')}" data-ac="dg-sel" data-v="-">Não sei</button>
+    <button class="botao" data-ac="dg-prox" ${a.sel === null || S.ocupado ? 'disabled' : ''}>${feitas >= L.length - 1 ? 'Concluir o diagnóstico' : 'Confirmar e seguir'}</button>
+    <small>O gabarito não aparece agora. O resultado sai no fim, por disciplina.</small>`;
+}
+function dgFim(a) {
+  const f = a.dg.fim;
+  return `<div class="feito-g"><i></i><span class="chip ok">Diagnóstico feito</span><h1>${f.pct}% de acerto</h1>
+      <p class="suave">${f.acertos} de ${f.itens} questões certas${f.em_branco ? ` e ${f.em_branco} em branco` : ''}. Este é o seu ponto de partida: toda a sua evolução vai ser comparada com ele.</p></div>
+    <div class="cartao"><div class="linha"><h2>Por disciplina</h2></div>${barrasDiag(f)}</div>
+    <button class="botao" data-ac="as-fecha">${rotVolta()}</button>`;
 }
 
 // ---------- Assunto: videoaula, perguntas e resultado
@@ -296,6 +433,8 @@ function asMedidores() {
 function asInicio(a) {
   const x = a.d.assunto, vs = a.d.videos, pacote = x.estado !== 'em_producao', feito = x.estado === 'concluido', n = S.d.numeros;
   const tot = vs.reduce((s, v) => s + Math.round((v.duracao_seg || 0) / 60), 0);
+  if (a.d.travado) return `<div class="linha" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip neutro">Abre depois da metodologia</span></div>
+    <div class="cartao luz"><h2>Primeiro, ${oQueFalta(S.d.entrada)}</h2><p>A matéria do edital abre quando você terminar ${oQueFalta(S.d.entrada)}. Este assunto fica esperando por você aqui.</p><button class="botao" data-ac="as-met">Continuar de onde parei</button></div>`;
   return `<div class="linha" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip ${CHIP_ESTADO[x.estado][1]}">${CHIP_ESTADO[x.estado][0]}</span></div>
     ${feito ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Assunto concluído ${x.porta === 'video' ? 'pelo vídeo e pelas perguntas' : 'pelas perguntas'}</h2><p>Você acertou ${x.acertos} das ${n.perguntas} perguntas. Este assunto já conta no seu edital coberto.</p></div>` : ''}
     ${feito ? asFixacao(a) : ''}
@@ -400,6 +539,15 @@ function telaAss() {
   if (a.modo === 'cartoes') return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button>
       <div><small style="color:var(--luz);font-weight:700">Revisão do dia</small><h2 style="margin-top:4px">Cartões de hoje</h2></div></header>
     <div class="miolo"><div class="corpo">${asCartoes(a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
+  if (a.modo === 'passo') {
+    const p = a.met && a.met.passos[a.n - 1], lista = a.tela === 'lista';
+    return `<div class="estudo${anima}"><header><button class="voltar" data-ac="${lista ? 'as-fecha' : 'ps-volta'}">← ${lista ? 'Voltar' : 'Voltar ao passo'}</button>
+        <div><small style="color:var(--luz);font-weight:700">Metodologia · Passo ${a.n}</small><h2 style="margin-top:4px">${p ? esc(p.nome) : ''}</h2></div></header>
+      <div class="miolo"><div class="corpo">${!a.met ? (a.erro ? `<p class="erro-f">${esc(a.erro)}</p>` : '<p class="espera">Abrindo o passo…</p>') : lista ? psLista(a) : psVideo(a)}</div><aside class="ao-lado">${ladoEntrada()}</aside></div></div>`;
+  }
+  if (a.modo === 'diag') return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← ${a.tela === 'itens' ? 'Parar e continuar depois' : 'Voltar'}</button>
+      <div><small style="color:var(--luz);font-weight:700">Diagnóstico · Edital inteiro</small><h2 style="margin-top:4px">Seu ponto de partida</h2></div></header>
+    <div class="miolo"><div class="corpo">${a.erro ? `<p class="erro-f">${esc(a.erro)}</p>` : a.tela === 'intro' ? dgIntro() : a.tela === 'itens' ? dgItens(a) : a.tela === 'fim' ? dgFim(a) : '<p class="espera">Abrindo o diagnóstico…</p>'}</div><aside class="ao-lado">${ladoEntrada()}</aside></div></div>`;
   if (!a.d) return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button></header><div class="miolo"><div class="corpo">${a.erro ? `<p class="erro-f">${esc(a.erro)}</p>` : '<p class="espera">Abrindo o assunto…</p>'}</div></div></div>`;
   const ini = a.tela === 'assunto' || (a.direto && (a.tela === 'itens' || a.tela === 'lfim')), x = a.d.assunto;
   return `<div class="estudo${anima}"><header><button class="voltar" data-ac="${ini ? 'as-fecha' : 'as-volta'}">← ${ini ? 'Voltar' : 'Voltar ao assunto'}</button>
@@ -410,7 +558,7 @@ function telaAss() {
 // O player avisa o tempo do vídeo por mensagem. O app soma os segundos tocados e avisa o servidor de tempos em tempos.
 const VID = { id: null, codigo: null, base: 0, vistos: new Set(), enviado: 0, duracao: 0, ultimo: 0, enviando: false };
 function vidAbre(v) { VID.id = v.id; VID.codigo = v.codigo; VID.base = v.segundos; VID.vistos = new Set(); VID.enviado = 0; VID.duracao = 0; VID.ultimo = Date.now(); }
-function vidFecha() { if (VID.id) vidEnvia(true); VID.id = null; }
+function vidFecha() { const p = VID.id ? vidEnvia(true) : null; VID.id = null; return p; }
 async function vidEnvia(forca) {
   if (!VID.id || VID.enviando) return;
   const total = VID.base + VID.vistos.size;
@@ -420,12 +568,18 @@ async function vidEnvia(forca) {
   try {
     const r = await api('video-progresso', { videoaula_id: id, segundos: total, duracao: VID.duracao || undefined });
     VID.enviado = n;
-    const a = S.ass, v = a && a.d && a.d.videos.find(x => x.id === id);
+    const a = S.ass, passo = a && a.modo === 'passo' && a.met ? a.met.passos[a.n - 1] : null;
+    const lista = passo ? passo.aulas : a && a.d ? a.d.videos : null, v = lista && lista.find(x => x.id === id);
     if (v) {
       const antes = v.concluida; v.segundos = r.segundos; v.concluida = r.concluida; if (!v.duracao_seg && r.duracao_seg) v.duracao_seg = r.duracao_seg;
-      if (a.tela === 'video' && a.d.videos[a.vid] === v) {
+      if (passo) passo.feitas = passo.aulas.filter(x => x.concluida).length;
+      if (a.tela === 'video' && lista[a.vid] === v) {
         const t = el('as-tempo'); if (t) t.textContent = tempoVideo(v);
-        if (r.concluida && !antes) { const x = a.d.assunto, dep = el('as-depois'); if (dep) dep.innerHTML = depoisDoVideo(v, x.estado !== 'em_producao', x.estado === 'concluido', S.d.numeros); atualizaFundo(); }
+        if (r.concluida && !antes) {
+          const dep = el('as-depois');
+          if (dep) { if (passo) dep.innerHTML = depoisDaAula(a); else { const x = a.d.assunto; dep.innerHTML = depoisDoVideo(v, x.estado !== 'em_producao', x.estado === 'concluido', S.d.numeros); } }
+          atualizaFundo();
+        }
       }
     }
   } catch (e) {}
@@ -448,10 +602,12 @@ function render() {
   if (S.tela === 'login') { f.className = 'fone cel'; f.innerHTML = telaLogin(); return; }
   if (S.tela === 'convite') { f.className = 'fone cel'; f.innerHTML = telaConvite(); return; }
   if (S.tela === 'carrega') { f.className = 'fone cel'; f.innerHTML = `<div class="porta">${marca}${S.erro ? `<section class="cartao"><h2>Não deu para abrir</h2><p>${esc(S.erro)}</p><button class="botao" data-ac="recarregar">Tentar de novo</button><button class="botao sec" data-ac="sair">Sair</button></section>` : '<p class="espera">Abrindo…</p>'}</div>`; return; }
+  if (S.tela === 'termo') { f.className = 'fone cel'; f.innerHTML = telaTermo(); return; }
+  if (S.tela === 'boas') { f.className = 'fone cel'; f.innerHTML = telaBoas(); return; }
   if (S.tela === 'rotina0') { f.className = 'fone cel'; f.innerHTML = telaPrimeiroAcesso(); return; }
-  const desk = modoDesk(), d = S.d, telas = { hoje: telaHoje, plano: telaPlano, evolucao: telaEvolucao };
+  const desk = modoDesk(), d = S.d, telas = { hoje: telaHoje, plano: telaPlano, simulados: telaSimulados, evolucao: telaEvolucao };
   const rolagem = document.querySelector('.tela') ? document.querySelector('.tela').scrollTop : 0;
-  const botoes = ABAS.map(a => `<button data-ac="aba" data-v="${a[0]}" ${S.aba === a[0] ? 'aria-current="page"' : ''} ${a[2] ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[a[0]]}</svg>${a[1]}${a[2] ? '' : '<small>em breve</small>'}</button>`).join('');
+  const botoes = ABAS.map(a => `<button data-ac="aba" data-v="${a[0]}" ${S.aba === a[0] ? 'aria-current="page"' : ''} ${abaLigada(a) ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[a[0]]}</svg>${a[1]}${abaLigada(a) ? '' : '<small>em breve</small>'}</button>`).join('');
   // A tela da videoaula não é redesenhada enquanto o vídeo toca: só o que está em volta dela muda.
   const mantemVideo = S.ass && S.ass.tela === 'video' && document.querySelector('.as-tela iframe') && S.manterVideo;
   S.manterVideo = false;
@@ -474,22 +630,33 @@ function render() {
 }
 
 // ---------- Carga dos dados
+// A ordem do primeiro acesso: termo, boas-vindas, rotina e, só então, o app.
+const telaDe = d => d.entrada.termo ? 'termo' : d.entrada.boas_vindas ? 'boas' : d.rotina ? 'app' : 'rotina0';
 async function carregaInicio() {
-  try { S.d = await api('inicio'); S.erro = ''; S.tela = S.d.rotina ? 'app' : 'rotina0'; }
+  try { S.d = await api('inicio'); S.erro = ''; S.tela = telaDe(S.d); }
   catch (e) { if (S.tela === 'login') return; S.erro = e.message; S.tela = 'carrega'; }
   render();
 }
+// Busca o início de novo. Se um termo novo foi publicado no meio do uso, o app volta para ele.
+async function pegaInicio() {
+  const d = await api('inicio');
+  S.d = d;
+  if (!d.entrada.termo) return true;
+  vidFecha(); S.ass = null; S.tela = 'termo'; render();
+  return false;
+}
 // Atualiza os números por trás (missão, semana, faixa) sem tirar o aluno de onde está.
 async function atualizaFundo() {
-  try { S.d = await api('inicio'); if (S.aba === 'plano') S.plano = await api('plano'); if (S.aba === 'evolucao') S.evo = await api('evolucao'); } catch (e) { return; }
+  try { if (!(await pegaInicio())) return; if (S.aba === 'plano') S.plano = await api('plano'); if (S.aba === 'evolucao') S.evo = await api('evolucao'); if (S.aba === 'simulados') S.sim = await api('simulados'); } catch (e) { return; }
   S.manter = true; S.manterVideo = true; render();
 }
 async function abreAba(a) {
   S.aba = a; S.ass = null; vidFecha(); render();
   try {
-    if (a === 'plano') { S.plano = await api('plano'); }
-    else if (a === 'evolucao') { S.evo = await api('evolucao'); }
-    else { S.d = await api('inicio'); }
+    if (!(await pegaInicio())) return;
+    if (a === 'plano') S.plano = await api('plano');
+    else if (a === 'evolucao') S.evo = await api('evolucao');
+    else if (a === 'simulados') S.sim = await api('simulados');
   } catch (e) { torrada(e.message); return; }
   if (S.aba === a && !S.ass) { S.manter = true; render(); }
 }
@@ -498,8 +665,79 @@ function inicio() {
   if (!SESSAO) { S.tela = 'login'; render(); return; }
   S.tela = 'carrega'; S.erro = ''; render();
   const h = location.hash.slice(1);
-  if (['plano', 'evolucao'].includes(h)) S.aba = h;
-  carregaInicio().then(() => { if (S.tela === 'app' && S.aba !== 'hoje') abreAba(S.aba); });
+  if (['plano', 'evolucao', 'simulados'].includes(h)) S.aba = h;
+  carregaInicio().then(() => { if (S.tela !== 'app') return; if (!abaLigada(ABAS.find(a => a[0] === S.aba))) S.aba = 'hoje'; if (S.aba !== 'hoje') abreAba(S.aba); });
+}
+
+// ---------- Metodologia e diagnóstico: ações
+async function abrePasso(n, videoId) {
+  vidFecha();
+  const a = S.ass = { modo: 'passo', n: +n, met: null, tela: 'lista', vid: 0, erro: '', anima: true }; render();
+  try { a.met = await api('metodologia'); } catch (e) { a.erro = e.message; }
+  if (S.ass !== a) return;
+  const p = a.met && a.met.passos[a.n - 1], k = p && videoId ? p.aulas.findIndex(v => v.id === videoId) : -1;
+  if (k >= 0 && p.aberto) { abreAulaPasso(k); return; }
+  render();
+}
+function abreAulaPasso(k) {
+  const a = S.ass, p = a.met.passos[a.n - 1];
+  if (!p.aberto) { torrada('Este passo abre quando você terminar o passo anterior.'); return; }
+  vidFecha(); a.vid = k; a.tela = 'video'; vidAbre(p.aulas[k]); render();
+}
+async function voltaAoPasso() {
+  const a = S.ass, envio = vidFecha(); a.tela = 'lista'; render();
+  try { await envio; const m = await api('metodologia'); if (S.ass === a && a.tela === 'lista') { a.met = m; render(); } } catch (e) {}
+}
+async function jaAssisti() {
+  const a = S.ass;
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try { await api('passo-ja-assisti', { passo: a.n }); const m = await api('metodologia'); if (S.ass === a) a.met = m; torrada(`Passo ${a.n} confirmado. Você pode seguir em frente.`); atualizaFundo(); }
+  catch (e) { torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass === a) render();
+}
+// Leva o aluno ao que falta para a matéria abrir: o diagnóstico ou o primeiro passo incompleto.
+function irParaMetodologia() {
+  const e = S.d.entrada, p = e.passos.find(x => !x.completo);
+  if (e.diagnostico && !e.diagnostico.feito) abreDiag(); else if (p) abrePasso(p.n); else { S.ass = null; abreAba(S.aba); }
+}
+async function abreDiag() {
+  vidFecha();
+  const d = S.d.entrada.diagnostico;
+  if (!d) { torrada('O diagnóstico desta mentoria ainda não foi publicado.'); return; }
+  const a = S.ass = { modo: 'diag', tela: d.feito ? 'abre' : 'intro', dg: null, i: 0, sel: null, erro: '', anima: true }; render();
+  if (d.feito) await comecaDiag();
+}
+async function comecaDiag() {
+  const a = S.ass;
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try {
+    const r = await api('diagnostico-iniciar'); a.dg = r;
+    if (r.fim) a.tela = 'fim'; else { a.i = Math.max(0, r.itens.findIndex(x => x.resposta === undefined)); a.sel = null; a.tela = 'itens'; }
+  } catch (e) { if (a.tela === 'abre') a.erro = e.message; else torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass === a) render();
+}
+function marcaDiag(v) {
+  const a = S.ass; a.sel = v;
+  // Só a marcação muda na tela, para a questão não voltar ao topo a cada toque.
+  document.querySelectorAll('[data-ac="dg-sel"]').forEach(b => b.classList.toggle('sel-n', b.dataset.v === v));
+  const p = document.querySelector('[data-ac="dg-prox"]'); if (p) p.disabled = false;
+}
+async function proxDiag() {
+  const a = S.ass, L = a.dg.itens, q = L[a.i];
+  if (S.ocupado || a.sel === null) return;
+  S.ocupado = true;
+  try {
+    const r = await api('diagnostico-responder', { item_id: q.id, resposta: a.sel });
+    q.resposta = a.sel; a.sel = null;
+    if (r.fim) { a.dg.fim = r.fim; a.tela = 'fim'; atualizaFundo(); }
+    else { const k = L.findIndex(x => x.resposta === undefined); if (k < 0) { S.ocupado = false; await comecaDiag(); return; } a.i = k; }
+  } catch (e) { torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass === a) render();
 }
 
 // ---------- Assunto: ações
@@ -612,14 +850,16 @@ async function voltaAoAssunto() {
 
 // ---------- Eventos
 const ACOES = {
-  aba: v => { if (ABAS.find(a => a[0] === v)[2]) { try { history.replaceState(null, '', location.pathname + location.search + (v === 'hoje' ? '' : '#' + v)); } catch (e) {} abreAba(v); } },
+  aba: v => { if (abaLigada(ABAS.find(a => a[0] === v))) { try { history.replaceState(null, '', location.pathname + location.search + (v === 'hoje' ? '' : '#' + v)); } catch (e) {} abreAba(v); } },
   sub: v => { S.sub = v; S.rot = null; S.manter = false; render(); },
   disc: v => { S.aberta = S.aberta === v ? null : v; S.manter = true; render(); },
   assunto: v => abreAssunto(v),
   tarefa: v => {
     const m = S.d.missao, t = m.tarefas.concat(m.proxima ? [m.proxima] : []).find(x => x.id === v);
     if (!t) return;
-    if (t.tipo === 'cartoes') { if (t.feita) torrada('Os cartões de hoje já foram revisados.'); else abreCartoes(); }
+    if (t.tipo === 'diagnostico') abreDiag();
+    else if (t.tipo === 'passo') abrePasso(t.passo, t.feita ? null : t.videoaula_id);
+    else if (t.tipo === 'cartoes') { if (t.feita) torrada('Os cartões de hoje já foram revisados.'); else abreCartoes(); }
     else if (t.tipo === 'revisao') abreRevisao(t.revisao_id, t.assunto_id);
     else abreAssunto(t.assunto_id, t.feita ? null : t);
   },
@@ -639,6 +879,17 @@ const ACOES = {
   'ct-vira': () => { const c = S.ass && S.ass.cart; if (c && !c.virado) { c.virado = true; render(); } },
   'ct-nota': avaliaCartao,
   'as-fecha': () => { vidFecha(); S.ass = null; abreAba(S.aba); },
+  'termo-aceitar': aceitarTermo,
+  'boas-ok': boasOk,
+  passo: v => abrePasso(v),
+  'ps-vid': v => abreAulaPasso(+v),
+  'ps-volta': voltaAoPasso,
+  'ps-ja': jaAssisti,
+  'as-met': irParaMetodologia,
+  diag: abreDiag,
+  'dg-comeca': comecaDiag,
+  'dg-sel': marcaDiag,
+  'dg-prox': proxDiag,
   recarregar: inicio,
   sair,
 };
