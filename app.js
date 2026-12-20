@@ -1,0 +1,521 @@
+// App do aluno das mentorias Elite. Primeira versão: entrar, rotina, missão do dia, videoaula, perguntas, plano e evolução.
+// O app nunca lê o banco direto: tudo passa pela função "app", que só devolve o que é do aluno que entrou.
+const CONFIG = {
+  funcao: 'https://pqvxoxxuzowvzpeuonsq.supabase.co/functions/v1/app',
+  auth: 'https://pqvxoxxuzowvzpeuonsq.supabase.co/auth/v1',
+  apikey: 'sb_publishable_ewXiMi_WH97zGGRM8rOy5Q_3Bj_kQSG', // chave pública do projeto: sozinha não abre nenhuma tabela
+  mentoria: 'elite-prf',
+  player: 'https://player.scaleup.com.br',
+};
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+// No computador de desenvolvimento a página só fala com o servidor local, que repassa os pedidos.
+const BASE_FUNCAO = LOCAL ? '/api' : CONFIG.funcao;
+const BASE_AUTH = LOCAL ? '/auth' : CONFIG.auth;
+
+// ---------- Sessão
+let SESSAO = null;
+try { SESSAO = JSON.parse(localStorage.getItem('aluno-sessao') || 'null'); } catch (e) {}
+const mc = location.hash.match(/convite=([A-Za-z0-9_-]{20,200})/);
+const CONVITE = mc ? mc[1] : '';
+if (mc) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+
+function guardaSessao(j) {
+  SESSAO = j && j.access_token ? { a: j.access_token, r: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 } : null;
+  try { if (SESSAO) localStorage.setItem('aluno-sessao', JSON.stringify(SESSAO)); else localStorage.removeItem('aluno-sessao'); } catch (e) {}
+}
+function traduz(j) {
+  const t = j ? [j.error_code, j.code, j.error, j.msg, j.error_description, j.message].join(' ') : '';
+  if (/invalid_credentials|invalid_grant|Invalid login/i.test(t)) return 'E-mail ou senha incorretos.';
+  if (/otp_expired|expired|invalid.*token|token.*invalid/i.test(t)) return 'Este link já foi usado ou venceu. Peça um link novo ao atendimento.';
+  if (/weak_password|at least|should be/i.test(t)) return 'Senha fraca. Use pelo menos 10 caracteres.';
+  if (/same_password/i.test(t)) return 'Escolha uma senha diferente da anterior.';
+  if (/rate|too many/i.test(t)) return 'Muitas tentativas. Espere um minuto e tente de novo.';
+  return 'Não deu para entrar. Tente de novo.';
+}
+async function auth(caminho, corpo, metodo, portador) {
+  let r, j = null;
+  try {
+    r = await fetch(BASE_AUTH + caminho, { method: metodo || 'POST',
+      headers: Object.assign({ 'content-type': 'application/json', apikey: CONFIG.apikey }, portador ? { authorization: 'Bearer ' + portador } : {}),
+      body: corpo ? JSON.stringify(corpo) : undefined });
+    j = await r.json().catch(() => null);
+  } catch (e) { throw new Error('Não consegui falar com o servidor de login. Confira a internet e tente de novo.'); }
+  if (!r.ok) throw new Error(traduz(j));
+  return j;
+}
+let renovando = null;
+async function tokenValido() {
+  if (!SESSAO) return '';
+  if (SESSAO.exp - Date.now() > 90000) return SESSAO.a;
+  if (!renovando) renovando = auth('/token?grant_type=refresh_token', { refresh_token: SESSAO.r }).then(guardaSessao, () => guardaSessao(null)).finally(() => { renovando = null; });
+  await renovando;
+  return SESSAO ? SESSAO.a : '';
+}
+async function api(acao, dados) {
+  const t = await tokenValido();
+  if (!t) { S.tela = 'login'; render(); throw new Error('Entre de novo no aplicativo.'); }
+  let r, j = null;
+  try {
+    r = await fetch(BASE_FUNCAO, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t },
+      body: JSON.stringify(Object.assign({ acao, mentoria: CONFIG.mentoria }, dados || {})) });
+    j = await r.json();
+  } catch (e) { throw new Error('Não consegui falar com o servidor. Confira a internet e tente de novo.'); }
+  if (r.status === 401) { guardaSessao(null); S.tela = 'login'; render(); throw new Error('Sua entrada venceu. Entre de novo.'); }
+  if (!r.ok || !j || j.erro) throw new Error((j && j.erro) || 'O servidor não respondeu como esperado. Tente de novo.');
+  return j;
+}
+
+// ---------- Estado e ferramentas
+const S = { tela: 'carrega', aba: 'hoje', sub: 'edital', d: null, plano: null, evo: null, aberta: null, ass: null, rot: null, rotModelo: null, erro: '', ocupado: false, conviteOk: false };
+const CORES = { branca: '#F4F1E8', azul: '#2F6BFF', roxa: '#7B4BD6', marrom: '#7A4A2B', preta: '#17171C' };
+const ORDEM = ['branca', 'azul', 'roxa', 'marrom', 'preta'];
+const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const MODELOS = { comercial: ['Trabalho em horário comercial', [90, 90, 90, 90, 90, 240, 0]], plantao: ['Escala de plantão', [0, 180, 60, 0, 180, 60, 120]], estudo: ['Só estudo', [240, 240, 240, 240, 240, 240, 0]] };
+const ICO = {
+  hoje: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 4v16M4 12h16"/>',
+  plano: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  simulados: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
+  comunidade: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3.2 3.2 0 0 1 0 5.6M18 14.5c2 .8 3 2.9 3 5.5"/>',
+  evolucao: '<path d="M3 17l5-5 4 3 8-9M15 6h5v5"/>',
+};
+const ABAS = [['hoje', 'Hoje', true], ['plano', 'Plano', true], ['simulados', 'Simulados', false], ['comunidade', 'Comunidade', false], ['evolucao', 'Evolução', true]];
+const el = id => document.getElementById(id);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hm = m => m ? Math.floor(m / 60) + 'h' + (m % 60 ? String(m % 60).padStart(2, '0') : '') : '0h';
+const minOuHoras = m => m < 60 ? m + ' min' : hm(m);
+const pc = n => String(n).replace('.', ',') + '%';
+const primeiro = n => String(n || '').trim().split(/\s+/)[0] || '';
+const faixa = (cor, graus, cls = '') => `<div class="faixa ${cls}" style="--cor:${CORES[cor]}" role="img" aria-label="Faixa ${cor}, ${graus} de 4 graus"><div class="ponta">${[0, 1, 2, 3].map(i => `<i class="${i < graus ? 's' : ''}"></i>`).join('')}</div></div>`;
+const nomeFaixa = f => 'Faixa ' + f.faixa + (f.grau ? ', ' + f.grau + 'º grau' : '');
+const modoDesk = () => window.innerWidth >= 900;
+let relogio;
+function torrada(t) { const e = el('torrada'); e.textContent = t; e.hidden = false; clearTimeout(relogio); relogio = setTimeout(() => { e.hidden = true; }, 3800); }
+function saudacao() { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
+
+// ---------- Entrada
+const marca = '<span class="wm"><small>Sou</small><b>Concurseiro</b><small>e Vou Passar</small></span>';
+function telaLogin() {
+  return `<div class="porta">${marca}<section class="cartao"><div class="rot">Mentorias Elite</div><h1>Entrar</h1>
+    <form id="f-login" novalidate>
+      <label class="campo">E-mail<input id="l-email" type="email" autocomplete="username" inputmode="email" autocapitalize="none"></label>
+      <label class="campo">Senha<input id="l-senha" type="password" autocomplete="current-password"></label>
+      <p class="erro-f" id="l-erro" role="alert">${esc(S.erro)}</p>
+      <button class="botao" type="submit">Entrar</button>
+    </form>
+    <small>Esqueceu a senha ou é o primeiro acesso? Peça um link novo ao atendimento.</small></section></div>`;
+}
+function telaConvite() {
+  return `<div class="porta">${marca}<section class="cartao"><div class="rot">Mentorias Elite</div><h1>Crie a sua senha</h1>
+    <p class="suave">Ela vale para as próximas entradas, junto com o seu e-mail. Use pelo menos 10 caracteres.</p>
+    <form id="f-convite" novalidate>
+      <label class="campo">Nova senha<input id="c-senha" type="password" autocomplete="new-password"></label>
+      <label class="campo">Repita a senha<input id="c-senha2" type="password" autocomplete="new-password"></label>
+      <p class="erro-f" id="c-erro" role="alert"></p>
+      <button class="botao" type="submit">Salvar a senha e entrar</button>
+    </form></section></div>`;
+}
+async function entrar() {
+  if (S.ocupado) return;
+  const email = el('l-email').value.trim(), senha = el('l-senha').value, erro = el('l-erro');
+  if (!email || !senha) { erro.textContent = 'Preencha o e-mail e a senha.'; return; }
+  S.ocupado = true; erro.textContent = '';
+  try { guardaSessao(await auth('/token?grant_type=password', { email, password: senha })); S.ocupado = false; S.erro = ''; inicio(); return; }
+  catch (e) { erro.textContent = e.message; }
+  S.ocupado = false;
+}
+async function criarSenha() {
+  if (S.ocupado) return;
+  const s1 = el('c-senha').value, s2 = el('c-senha2').value, erro = el('c-erro');
+  if (s1.length < 10) { erro.textContent = 'Use pelo menos 10 caracteres.'; return; }
+  if (s1 !== s2) { erro.textContent = 'As duas senhas não são iguais.'; return; }
+  S.ocupado = true; erro.textContent = '';
+  try {
+    if (!S.conviteOk) { guardaSessao(await auth('/verify', { type: 'recovery', token_hash: CONVITE })); S.conviteOk = true; }
+    await auth('/user', { password: s1 }, 'PUT', await tokenValido());
+    S.ocupado = false; inicio(); torrada('Senha criada. Nas próximas vezes, entre com o seu e-mail e a senha.'); return;
+  } catch (e) { erro.textContent = e.message; }
+  S.ocupado = false;
+}
+async function sair() {
+  if (SESSAO) { try { await auth('/logout?scope=local', null, 'POST', SESSAO.a); } catch (e) {} guardaSessao(null); }
+  location.replace(location.pathname);
+}
+
+// ---------- Rotina (primeiro acesso e aba Plano)
+function rotinaCampos() {
+  const tot = S.rot.reduce((a, b) => a + b, 0);
+  return `<div class="linha"><h2>Horas por dia da semana</h2><b class="num">${hm(tot)} por semana</b></div>
+    <div class="modelos">${Object.keys(MODELOS).map(k => `<button class="chip neutro" data-ac="modelo" data-v="${k}">${MODELOS[k][0]}</button>`).join('')}</div>
+    <div>${DIAS.map((d, i) => `<div class="hora"><b>${d}</b><button data-ac="hora" data-v="${i},-30" ${S.rot[i] <= 0 ? 'disabled' : ''} aria-label="Menos 30 minutos em ${d}">−</button><span class="num">${S.rot[i] ? hm(S.rot[i]) : 'Folga'}</span><button data-ac="hora" data-v="${i},30" ${S.rot[i] >= 960 ? 'disabled' : ''} aria-label="Mais 30 minutos em ${d}">+</button></div>`).join('')}</div>`;
+}
+function telaPrimeiroAcesso() {
+  if (!S.rot) S.rot = MODELOS.comercial[1].slice(), S.rotModelo = 'comercial';
+  return `<div class="porta">${marca}<section class="cartao luz"><div class="rot">${esc(S.d.mentoria.nome)}</div><h1>Bem-vindo, ${esc(primeiro(S.d.eu.nome))}</h1>
+      <p>Para montar o seu plano, diga quanto tempo você tem para estudar em cada dia da semana. Escolha um modelo e ajuste do seu jeito.</p></section>
+    <section class="cartao">${rotinaCampos()}
+      <small>A sua semana conta para o grau da faixa quando você faz ${S.d.numeros.pct_semana}% dessa carga. Você pode mudar a rotina quando quiser, na aba Plano.</small>
+      <p class="erro-f" id="r-erro" role="alert"></p>
+      <button class="botao" data-ac="rotina-salvar">Montar o meu plano</button></section></div>`;
+}
+async function salvarRotina() {
+  if (S.ocupado) return;
+  if (!S.rot.some(Boolean)) { const e = el('r-erro'); if (e) e.textContent = 'Marque pelo menos um dia de estudo.'; else torrada('Marque pelo menos um dia de estudo.'); return; }
+  S.ocupado = true;
+  try { await api('rotina-salvar', { minutos: S.rot, modelo: S.rotModelo }); S.rot = null; torrada('Rotina salva. Seu plano foi ajustado.'); await carregaInicio(); }
+  catch (e) { torrada(e.message); }
+  S.ocupado = false;
+}
+
+// ---------- Hoje
+const rotuloTipo = t => t.tipo === 'video' ? 'Videoaula' : 'Perguntas';
+const nomeTarefa = t => t.tipo === 'video' ? t.video : `${t.assunto} · ${S.d.numeros.perguntas} perguntas`;
+const tarefaHtml = t => `<button class="tarefa ${t.feita ? 'feita' : ''}" data-ac="tarefa" data-v="${t.id}">
+    <span class="bola">${t.feita ? '✓' : ''}</span>
+    <span><span class="tipo">${rotuloTipo(t)} · ${esc(t.disciplina)}</span><br><span class="nome">${esc(nomeTarefa(t))}</span></span>
+    <small class="num">${t.min} min</small></button>`;
+function cartaoFaixa(d) {
+  const f = d.faixa, s = d.semana;
+  const semanaPct = s.meta_min ? Math.min(100, Math.round(s.feito_min / s.meta_min * 100)) : 0;
+  return `<div class="cartao luz">${faixa(f.faixa, f.grau)}
+    ${f.grau < 4 ? `<div class="falta"><div class="linha"><span>Próximo grau</span><b>falta 1 semana cumprida</b></div><div class="trilho"><b style="width:${semanaPct}%"></b></div></div>`
+      : '<div class="falta"><div class="linha"><span>Graus</span><b>os 4 graus desta faixa estão completos</b></div></div>'}
+    ${f.proxima ? `<div class="falta"><div class="linha"><span>Exame da faixa ${f.proxima}</span><b class="num">${d.cobertura >= f.limiar ? 'edital suficiente' : 'faltam ' + pc(Math.round((f.limiar - d.cobertura) * 10) / 10) + ' do edital'}</b></div><div class="trilho"><b style="width:${Math.min(100, d.cobertura / f.limiar * 100)}%"></b></div></div>` : ''}
+  </div>`;
+}
+function cartaoSemana(s) {
+  const dias = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'], n = s.janelas.filter(Boolean).length;
+  return `<div class="cartao"><div class="linha"><h2>Sua semana</h2><small>${n === 1 ? '1 janela acesa' : n + ' janelas acesas'}</small></div>
+    <div class="semana">${dias.map((x, i) => `<div><i class="${s.janelas[i] ? 's' : ''} ${i === s.hoje_i ? 'hoje' : ''}"></i>${x}</div>`).join('')}</div>
+    <div class="falta"><div class="linha"><span>Tempo estudado</span><b class="num">${hm(s.feito_min)} de ${hm(s.carga_min)}</b></div><div class="trilho ${s.meta_min && s.feito_min >= s.meta_min ? 'verde' : ''}"><b style="width:${s.carga_min ? Math.min(100, s.feito_min / s.carga_min * 100) : 0}%"></b></div></div>
+    <small>Conta o tempo de vídeo e o das perguntas. A semana vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
+}
+function cartaoMissao(d) {
+  const m = d.missao, prox = m.tarefas.find(t => !t.feita);
+  if (!m.tarefas.length && !m.na_fila) {
+    return `<div class="cartao"><h2>Missão de hoje</h2>${d.conteudo.no_plano ? '<p>Você concluiu todos os assuntos publicados até agora. Os próximos entram na sua missão assim que forem publicados.</p>'
+      : '<p>Seu plano ainda não tem assuntos publicados. Cada assunto entra na sua missão assim que a explicação e as perguntas dele ficam prontas.</p><small>O edital inteiro já aparece na aba Plano.</small>'}</div>`;
+  }
+  if (!m.tarefas.length) {
+    return `<div class="cartao"><div class="linha"><h2>Missão de hoje</h2><span class="chip neutro">Folga</span></div><p>Hoje é folga na sua rotina. O plano continua de onde parou, sem dívida acumulada.</p>
+      ${m.proxima ? `<small>Se quiser adiantar, esta é a próxima tarefa da fila:</small><div class="tarefas">${tarefaHtml(m.proxima)}</div>` : ''}</div>`;
+  }
+  return `<div class="cartao"><div class="linha"><h2>Missão de hoje</h2><small class="num">${minOuHoras(m.total_min)}</small></div>
+    <div class="tarefas">${m.tarefas.map(tarefaHtml).join('')}</div>
+    ${prox ? `<button class="botao" data-ac="tarefa" data-v="${prox.id}">${m.tarefas.some(t => t.feita) ? 'Continuar' : 'Começar'}</button>`
+      : `<span class="chip ok" style="align-self:flex-start">Missão cumprida · janela de hoje acesa</span>${m.proxima ? `<button class="botao sec" data-ac="tarefa" data-v="${m.proxima.id}">Adiantar a próxima tarefa</button>` : ''}`}</div>`;
+}
+function telaHoje() {
+  const d = S.d;
+  return `<div class="topo"><div><div class="rotulo">${esc(d.mentoria.nome)}</div><h1>${saudacao()}, ${esc(primeiro(d.eu.nome))}</h1></div><span class="chip">Faixa ${d.faixa.faixa}</span></div>
+    <div class="col-b">${cartaoFaixa(d)}${cartaoSemana(d.semana)}</div>
+    <div class="col-a">${cartaoMissao(d)}</div>`;
+}
+
+// ---------- Plano
+function cabPlano(titulo) {
+  return `<div class="topo"><div><div class="rotulo">Plano</div><h1>${titulo}</h1></div>
+    <div class="subabas" role="tablist">${[['edital', 'Edital'], ['rotina', 'Rotina']].map(a => `<button role="tab" data-ac="sub" data-v="${a[0]}" aria-selected="${S.sub === a[0]}">${a[1]}</button>`).join('')}</div></div>`;
+}
+const CHIP_AS = { concluido: ['concluído', 'ok'], no_plano: ['no plano', 'neutro'], em_producao: ['em produção', 'neutro'] };
+function telaPlano() {
+  if (S.sub === 'rotina') return telaRotina();
+  const p = S.plano;
+  if (!p) return cabPlano('Seu edital, assunto a assunto') + '<p class="espera">Carregando o edital…</p>';
+  const temTrilha = p.passos.some(x => x.aulas);
+  return `${cabPlano('Seu edital, assunto a assunto')}
+  <div class="col-b"><div class="cartao">
+    <div class="linha"><h2>Metodologia</h2><span class="chip neutro">${temTrilha ? 'Em breve no app' : 'Em preparação'}</span></div>
+    <div>${p.passos.map(x => `<div class="passo"><span class="n">${x.n}</span><span><b>${esc(x.nome)}</b><br><small>${x.aulas ? x.aulas + ' aulas' : 'Aulas em preparação'}</small></span><small></small></div>`).join('')}</div>
+    <small>Os três passos da metodologia entram aqui. Enquanto não entram, a matéria do edital fica aberta.</small>
+  </div></div>
+  <div class="col-a"><div class="cartao">
+    <div class="linha"><h2>Matéria do edital</h2><small class="num">${pc(p.cobertura)} coberto</small></div>
+    <div>${p.disciplinas.map(d => `
+      <button class="disc" data-ac="disc" data-v="${d.id}" aria-expanded="${S.aberta === d.id}">
+        <span><b>${esc(d.nome)}</b></span><small class="num">${d.concluidos} de ${d.total}</small>
+        <span class="trilho"><b style="width:${d.pct}%"></b></span>
+      </button>
+      ${S.aberta === d.id ? `<div class="topicos">${d.assuntos.map(a => `
+        <button class="topico ${a.agora ? 'agora' : ''} ${a.estado === 'em_producao' ? 'prod' : ''}" data-ac="assunto" data-v="${a.id}"><span>${esc(a.nome)}</span><span class="chip ${a.agora ? '' : CHIP_AS[a.estado][1]}">${a.agora ? 'agora' : CHIP_AS[a.estado][0]}</span></button>`).join('')}</div>` : ''}`).join('')}</div>
+    <small>O edital coberto só anda quando você responde as perguntas de um assunto. Assunto em produção entra no plano assim que a explicação e as perguntas ficam prontas.</small>
+  </div></div>`;
+}
+function telaRotina() {
+  if (!S.rot) S.rot = S.d.rotina.minutos.slice(), S.rotModelo = S.d.rotina.modelo;
+  const tot = S.rot.reduce((a, b) => a + b, 0), mudou = S.rot.some((m, i) => m !== S.d.rotina.minutos[i]), pct = S.d.numeros.pct_semana;
+  return `${cabPlano('Sua rotina de estudo')}<div class="col-full"><div class="duas">
+    <div class="cartao">${rotinaCampos()}
+      ${mudou ? '<button class="botao" data-ac="rotina-salvar">Salvar a rotina</button><button class="botao sec" data-ac="rotina-desfaz">Desfazer</button>' : '<small>A rotina nova vale a partir de hoje.</small>'}</div>
+    <div class="coluna">
+      <div class="cartao"><h2>Semana cumprida</h2><p>A semana conta para o seu grau quando você faz ${pct}% da carga que declarou.</p>
+        <div class="falta"><div class="linha"><span>Nesta rotina</span><b class="num">${hm(Math.ceil(tot * pct / 100))} de ${hm(tot)}</b></div><div class="trilho"><b style="width:${pct}%"></b></div></div></div>
+      <div class="cartao"><h2>Ficou para trás?</h2><p>Seu plano é uma fila: o que não foi feito hoje é a primeira tarefa de amanhã, sem dívida acumulada.</p></div>
+    </div></div></div>`;
+}
+
+// ---------- Evolução
+function telaEvolucao() {
+  const e = S.evo;
+  if (!e) return '<div class="topo"><div><div class="rotulo">Evolução</div><h1>Sua faixa</h1></div></div><p class="espera">Carregando…</p>';
+  const f = e.faixa, sm = e.semanas;
+  return `<div class="topo"><div><div class="rotulo">Evolução</div><h1>${nomeFaixa(f).replace(/^F/, 'F')}</h1></div></div>
+  <div class="col-a">
+    <div class="cartao luz">${faixa(f.faixa, f.grau, 'g')}
+      <div class="trilha">${ORDEM.map(c => `<div class="${c === f.faixa ? 'atual' : ''}"><i style="background:${CORES[c]}"></i>${c}</div>`).join('')}</div>
+      <small>Cada semana de plano cumprido vale um grau. A faixa e os graus nunca são perdidos.</small></div>
+    <div class="medidores">
+      <div><b class="num">${sm.fechadas ? sm.cumpridas + ' de ' + sm.fechadas : e.sequencia}</b><span>${sm.fechadas ? 'semanas de plano cumpridas' : (e.sequencia === 1 ? 'dia seguido de estudo' : 'dias seguidos de estudo')}</span></div>
+      <div><b class="num">${pc(e.cobertura)}</b><span>do edital coberto, pelo peso</span></div>
+      <div><b class="num">${e.assuntos.concluidos} de ${e.assuntos.total}</b><span>assuntos concluídos</span></div>
+    </div>
+    ${cartaoSemana(e.semana)}
+  </div>
+  <div class="col-b">
+    <div class="cartao"><div class="linha"><h2>Suas janelas</h2><small>cada dia estudado acende uma</small></div>
+      <div class="predio">${e.dias.map(x => `<i class="${x ? 's' : ''}"></i>`).join('')}</div><small>Os últimos 35 dias.</small></div>
+    ${modoDesk() ? '' : `<div class="cartao"><div class="linha"><span><b>${esc(S.d.eu.nome)}</b><br><small>${esc(S.d.mentoria.nome)}</small></span><button class="pilula" data-ac="sair">Sair</button></div></div>`}
+  </div>`;
+}
+
+// ---------- Assunto: videoaula, perguntas e resultado
+const CHIP_ESTADO = { concluido: ['Assunto concluído', 'ok'], no_plano: ['No seu plano', ''], em_producao: ['Fora do plano por enquanto', 'neutro'] };
+function asMedidores() {
+  const d = S.d, s = d.semana, f = d.faixa;
+  return `<div class="cartao"><div class="linha"><h2>Edital coberto</h2><b class="num">${pc(d.cobertura)}</b></div><div class="trilho"><b style="width:${f.limiar ? Math.min(100, d.cobertura / f.limiar * 100) : 100}%"></b></div>
+      <small>Só anda quando você responde as perguntas do assunto.${f.proxima && d.cobertura < f.limiar ? ` Faltam ${pc(Math.round((f.limiar - d.cobertura) * 10) / 10)} para o exame da faixa ${f.proxima}.` : ''}</small></div>
+    <div class="cartao"><div class="linha"><h2>Sua semana</h2><b class="num">${hm(s.feito_min)} de ${hm(s.carga_min)}</b></div><div class="trilho ${s.meta_min && s.feito_min >= s.meta_min ? 'verde' : ''}"><b style="width:${s.carga_min ? Math.min(100, s.feito_min / s.carga_min * 100) : 0}%"></b></div>
+      <small>Conta o tempo de vídeo e o das perguntas. A semana vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
+}
+function asInicio(a) {
+  const x = a.d.assunto, vs = a.d.videos, pacote = x.estado !== 'em_producao', feito = x.estado === 'concluido', n = S.d.numeros;
+  const tot = vs.reduce((s, v) => s + Math.round((v.duracao_seg || 0) / 60), 0);
+  return `<div class="linha" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip ${CHIP_ESTADO[x.estado][1]}">${CHIP_ESTADO[x.estado][0]}</span></div>
+    ${feito ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Assunto concluído ${x.porta === 'video' ? 'pelo vídeo e pelas perguntas' : 'pelas perguntas'}</h2><p>Você acertou ${x.acertos} das ${n.perguntas} perguntas. Este assunto já conta no seu edital coberto.</p></div>` : ''}
+    <div class="cartao"><div class="linha"><h2>Aula interativa</h2><span class="chip neutro">Em produção</span></div><small>A aula em blocos deste assunto ainda está sendo feita. ${pacote && vs.length ? 'Enquanto isso, a videoaula é o caminho do seu plano.' : 'Quando ficar pronta, ela entra na sua missão.'}</small></div>
+    <div class="cartao ${pacote && !feito && vs.length ? 'luz' : ''}"><div class="linha"><h2>Videoaula do professor</h2>${pacote && !feito && vs.length ? '<span class="chip">É o caminho do seu plano</span>' : vs.length ? `<small class="num">${vs.length === 1 ? '1 vídeo' : vs.length + ' vídeos'}${tot ? ' · ' + minOuHoras(tot) : ''}</small>` : ''}</div>
+      ${vs.length ? `<div>${vs.map((v, k) => `<button class="as-vid ${v.concluida ? 'visto' : ''}" data-ac="as-vid" data-v="${k}"><i>${v.concluida ? '✓' : '▶'}</i><span><b>${esc(v.titulo)}</b><small class="num">${v.duracao_seg ? Math.round(v.duracao_seg / 60) + ' min' : ''}${v.concluida ? ' · <span class="ja">você já assistiu esta aula</span>' : v.segundos ? ' · assistido até ' + Math.floor(v.segundos / 60) + ' min' : ''}${v.outros.length ? '<br>Também trata de: ' + esc(v.outros.join(', ')) : ''}</small></span><small>${v.concluida ? 'Rever' : 'Assistir'}</small></button>`).join('')}</div>
+      <small>${pacote ? 'Ao fim do vídeo vêm as perguntas do assunto. É a resposta que faz o seu edital andar.' : 'O tempo de vídeo conta na sua semana. As perguntas deste assunto estão em preparação.'}</small>`
+      : '<small>Ainda não há videoaula ligada a este assunto.</small>'}</div>
+    ${pacote && !feito ? `<div class="cartao"><div class="linha"><h2>${x.perguntas_em_aberto ? 'Perguntas em andamento' : 'Já sabe este assunto?'}</h2><small>${n.perguntas} perguntas</small></div><small>${x.perguntas_em_aberto ? 'Você começou as perguntas deste assunto e ainda não terminou.' : `Você pode ir direto para as perguntas. Quem acerta ${n.corte} das ${n.perguntas} conclui o assunto, com ou sem aula.`}</small><button class="botao sec" data-ac="as-perg">${x.perguntas_em_aberto ? 'Continuar as perguntas' : 'Responder as perguntas'}</button></div>` : ''}
+    ${!pacote ? `<p class="nota"><b>Por que este assunto ainda não está no seu plano.</b> Um assunto só entra no plano quando tem explicação e perguntas prontas. ${vs.length ? 'A videoaula já pode ser assistida, e o assunto entra sozinho quando as perguntas chegarem.' : 'Ele entra sozinho quando ficar pronto.'}</p>` : ''}
+    <div class="so-cel">${asMedidores()}</div>`;
+}
+function asVideo(a) {
+  const x = a.d.assunto, v = a.d.videos[a.vid], pacote = x.estado !== 'em_producao', feito = x.estado === 'concluido', n = S.d.numeros;
+  return `<h2>${esc(v.titulo)}</h2>
+    <div class="as-tela"><iframe src="${CONFIG.player}/embed/${encodeURIComponent(v.codigo || '')}" title="Videoaula" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>
+    <small class="num" id="as-tempo">${tempoVideo(v)}</small>
+    <div id="as-depois">${depoisDoVideo(v, pacote, feito, n)}</div>`;
+}
+const tempoVideo = v => v.concluida ? 'Aula assistida' + (v.duracao_seg ? ' · ' + Math.max(1, Math.round(v.duracao_seg / 60)) + ' min' : '') : `${Math.floor(v.segundos / 60)} min assistidos${v.duracao_seg ? ' de ' + Math.round(v.duracao_seg / 60) : ''} · o tempo conta na sua semana`;
+function depoisDoVideo(v, pacote, feito, n) {
+  if (v.concluida && pacote && !feito) return `<div class="cartao luz"><h2>Agora prove que aprendeu</h2><p>O vídeo explica. Quem faz o seu edital andar é a resposta. São ${n.perguntas} perguntas de certo ou errado, e com ${n.corte} certas o assunto está concluído.</p><button class="botao" data-ac="as-perg">Responder as ${n.perguntas} perguntas</button><button class="botao sec" data-ac="as-volta">Voltar ao assunto</button></div>`;
+  if (v.concluida) return `<div class="cartao"><p>${feito ? 'Você já concluiu este assunto.' : 'As perguntas deste assunto estão em preparação. O tempo do vídeo já contou na sua semana, e o assunto entra no seu plano quando elas chegarem.'}</p><button class="botao sec" data-ac="as-volta">Voltar ao assunto</button></div>`;
+  return `<p class="nota"><b>Como este vídeo conta.</b> O tempo assistido entra nas horas da sua semana. O edital coberto só anda com as perguntas${pacote ? ', que vêm logo depois do vídeo' : ''}.</p>`;
+}
+function asPerg(a) {
+  const p = a.perg; if (!p) return '<p class="espera">Sorteando as perguntas…</p>';
+  const q = p.lista[p.i], respondidas = p.lista.filter(x => x.resposta !== undefined), certas = respondidas.filter(x => x.acertou).length, r = q.resposta !== undefined;
+  return `<div class="linha"><small>Pergunta ${p.i + 1} de ${p.lista.length} · julgue como certo ou errado</small><small class="num">${certas === 1 ? '1 certa' : certas + ' certas'}</small></div>
+    <div class="trilho"><b style="width:${respondidas.length / p.lista.length * 100}%"></b></div>
+    <p style="font-size:16.5px;line-height:1.55">${esc(q.enunciado)}</p>
+    <div class="dois">${[[true, 'Certo'], [false, 'Errado']].map(o => `<button data-ac="as-resp" data-v="${o[0] ? 'C' : 'E'}" ${r || S.ocupado ? 'disabled' : ''} class="${r && q.resposta === o[0] ? (q.acertou ? 'sel-c' : 'sel-e') : ''}">${o[1]}</button>`).join('')}</div>
+    ${r ? `<div class="gabarito ${q.acertou ? '' : 'errou'}"><b>${q.acertou ? 'Você acertou.' : 'Você errou.'}</b> O gabarito é ${q.gabarito_certo ? 'certo' : 'errado'}. ${esc(q.comentario || '')}${q.trecho_lei ? `<br><small>${esc(q.trecho_lei)}</small>` : ''}</div>
+      <button class="botao" data-ac="as-prox">${respondidas.length === p.lista.length ? 'Ver o resultado' : 'Próxima pergunta'}</button>` : ''}`;
+}
+function asFim(a) {
+  const f = a.fim, x = a.d.assunto;
+  if (!f.concluiu) return `<div class="feito-g"><span class="chip">Ainda não foi desta vez</span><h1>${f.certas} de ${f.total} perguntas certas</h1><p class="suave">Para concluir o assunto é preciso acertar ${f.corte} das ${f.total}. O seu edital coberto continua em ${pc(f.cobertura_antes)}.</p></div>
+    <button class="botao" data-ac="as-volta">Voltar ao assunto</button><button class="botao sec" data-ac="as-perg">Tentar as perguntas de novo</button>`;
+  return `<div class="feito-g"><i></i><span class="chip ok">Assunto concluído</span><h1>${esc(x.nome)}</h1>
+    <div class="as-m" style="width:100%;text-align:left"><div><b class="num">${f.certas} de ${f.total}</b><span>perguntas certas</span></div><div><b class="num">${pc(f.cobertura_antes)} → ${pc(f.cobertura_depois)}</b><span>do edital coberto</span></div></div>
+    <p class="suave">O assunto saiu da fila do seu plano.</p></div>
+    <button class="botao" data-ac="as-fecha">Voltar para a missão</button><button class="botao sec" data-ac="as-volta">Ver o assunto</button>`;
+}
+function telaAss() {
+  const a = S.ass;
+  const anima = a.anima ? '' : ' parada'; a.anima = false;
+  if (!a.d) return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button></header><div class="miolo"><div class="corpo">${a.erro ? `<p class="erro-f">${esc(a.erro)}</p>` : '<p class="espera">Abrindo o assunto…</p>'}</div></div></div>`;
+  const ini = a.tela === 'assunto', x = a.d.assunto;
+  return `<div class="estudo${anima}"><header><button class="voltar" data-ac="${ini ? 'as-fecha' : 'as-volta'}">← ${ini ? 'Voltar' : 'Voltar ao assunto'}</button>
+      <div><small style="color:var(--luz);font-weight:700">${esc(x.disciplina)}</small><h2 style="margin-top:4px">${esc(x.nome)}</h2></div></header>
+    <div class="miolo"><div class="corpo">${{ assunto: asInicio, video: asVideo, perg: asPerg, fim: asFim }[a.tela](a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
+}
+
+// O player avisa o tempo do vídeo por mensagem. O app soma os segundos tocados e avisa o servidor de tempos em tempos.
+const VID = { id: null, codigo: null, base: 0, vistos: new Set(), enviado: 0, duracao: 0, ultimo: 0, enviando: false };
+function vidAbre(v) { VID.id = v.id; VID.codigo = v.codigo; VID.base = v.segundos; VID.vistos = new Set(); VID.enviado = 0; VID.duracao = 0; VID.ultimo = Date.now(); }
+function vidFecha() { if (VID.id) vidEnvia(true); VID.id = null; }
+async function vidEnvia(forca) {
+  if (!VID.id || VID.enviando) return;
+  const total = VID.base + VID.vistos.size;
+  if (VID.vistos.size === VID.enviado || (!forca && Date.now() - VID.ultimo < 15000)) return;
+  const id = VID.id, n = VID.vistos.size;
+  VID.enviando = true; VID.ultimo = Date.now();
+  try {
+    const r = await api('video-progresso', { videoaula_id: id, segundos: total, duracao: VID.duracao || undefined });
+    VID.enviado = n;
+    const a = S.ass, v = a && a.d && a.d.videos.find(x => x.id === id);
+    if (v) {
+      const antes = v.concluida; v.segundos = r.segundos; v.concluida = r.concluida; if (!v.duracao_seg && r.duracao_seg) v.duracao_seg = r.duracao_seg;
+      if (a.tela === 'video' && a.d.videos[a.vid] === v) {
+        const t = el('as-tempo'); if (t) t.textContent = tempoVideo(v);
+        if (r.concluida && !antes) { const x = a.d.assunto, dep = el('as-depois'); if (dep) dep.innerHTML = depoisDoVideo(v, x.estado !== 'em_producao', x.estado === 'concluido', S.d.numeros); atualizaFundo(); }
+      }
+    }
+  } catch (e) {}
+  VID.enviando = false;
+}
+window.addEventListener('message', ev => {
+  if (ev.origin !== CONFIG.player || !VID.id) return;
+  let m = ev.data;
+  if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { return; } }
+  if (!m || !m.__smartplayer || m.type !== 'event' || (m.code && VID.codigo && m.code !== VID.codigo)) return;
+  const p = m.payload || {};
+  if (p.duration > 0) VID.duracao = Math.floor(p.duration);
+  if ((m.event === 'timeupdate' || m.event === 'progress' || m.event === 'playing') && p.paused === false && p.currentTime >= 0) VID.vistos.add(Math.floor(p.currentTime));
+  vidEnvia(m.event === 'pause' || m.event === 'ended' || p.ended === true);
+});
+
+// ---------- Desenho
+function render() {
+  const f = el('fone');
+  if (S.tela === 'login') { f.className = 'fone cel'; f.innerHTML = telaLogin(); return; }
+  if (S.tela === 'convite') { f.className = 'fone cel'; f.innerHTML = telaConvite(); return; }
+  if (S.tela === 'carrega') { f.className = 'fone cel'; f.innerHTML = `<div class="porta">${marca}${S.erro ? `<section class="cartao"><h2>Não deu para abrir</h2><p>${esc(S.erro)}</p><button class="botao" data-ac="recarregar">Tentar de novo</button><button class="botao sec" data-ac="sair">Sair</button></section>` : '<p class="espera">Abrindo…</p>'}</div>`; return; }
+  if (S.tela === 'rotina0') { f.className = 'fone cel'; f.innerHTML = telaPrimeiroAcesso(); return; }
+  const desk = modoDesk(), d = S.d, telas = { hoje: telaHoje, plano: telaPlano, evolucao: telaEvolucao };
+  const rolagem = document.querySelector('.tela') ? document.querySelector('.tela').scrollTop : 0;
+  const botoes = ABAS.map(a => `<button data-ac="aba" data-v="${a[0]}" ${S.aba === a[0] ? 'aria-current="page"' : ''} ${a[2] ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[a[0]]}</svg>${a[1]}${a[2] ? '' : '<small>em breve</small>'}</button>`).join('');
+  // A tela da videoaula não é redesenhada enquanto o vídeo toca: só o que está em volta dela muda.
+  const mantemVideo = S.ass && S.ass.tela === 'video' && document.querySelector('.as-tela iframe') && S.manterVideo;
+  S.manterVideo = false;
+  if (mantemVideo) return;
+  f.className = 'fone ' + (desk ? 'desk' : 'cel');
+  f.innerHTML = `
+    ${desk ? `<aside class="menu">
+      <div class="marca">${marca}</div>
+      <div class="curso"><b>${esc(d.mentoria.nome)}</b><span class="chip neutro">Mentoria</span></div>
+      <nav aria-label="Abas">${botoes}</nav>
+      <div class="eu">${faixa(d.faixa.faixa, d.faixa.grau)}<span><b>${esc(d.eu.nome)}</b><br><span class="suave">${nomeFaixa(d.faixa).replace(',', ' ·')}</span></span><button class="elo" data-ac="sair">Sair</button></div>
+    </aside>` : ''}
+    <div class="area">
+      <main class="tela">${telas[S.aba]()}</main>
+      ${desk ? '' : `<nav class="abas" aria-label="Abas">${botoes}</nav>`}
+      ${S.ass ? telaAss() : ''}
+    </div>`;
+  if (S.manter) document.querySelector('.tela').scrollTop = rolagem;
+  S.manter = false;
+}
+
+// ---------- Carga dos dados
+async function carregaInicio() {
+  try { S.d = await api('inicio'); S.erro = ''; S.tela = S.d.rotina ? 'app' : 'rotina0'; }
+  catch (e) { if (S.tela === 'login') return; S.erro = e.message; S.tela = 'carrega'; }
+  render();
+}
+// Atualiza os números por trás (missão, semana, faixa) sem tirar o aluno de onde está.
+async function atualizaFundo() {
+  try { S.d = await api('inicio'); if (S.aba === 'plano') S.plano = await api('plano'); if (S.aba === 'evolucao') S.evo = await api('evolucao'); } catch (e) { return; }
+  S.manter = true; S.manterVideo = true; render();
+}
+async function abreAba(a) {
+  S.aba = a; S.ass = null; vidFecha(); render();
+  try {
+    if (a === 'plano') { S.plano = await api('plano'); }
+    else if (a === 'evolucao') { S.evo = await api('evolucao'); }
+    else { S.d = await api('inicio'); }
+  } catch (e) { torrada(e.message); return; }
+  if (S.aba === a && !S.ass) { S.manter = true; render(); }
+}
+function inicio() {
+  if (CONVITE && !S.conviteOk) { S.tela = 'convite'; render(); return; }
+  if (!SESSAO) { S.tela = 'login'; render(); return; }
+  S.tela = 'carrega'; S.erro = ''; render();
+  const h = location.hash.slice(1);
+  if (['plano', 'evolucao'].includes(h)) S.aba = h;
+  carregaInicio().then(() => { if (S.tela === 'app' && S.aba !== 'hoje') abreAba(S.aba); });
+}
+
+// ---------- Assunto: ações
+async function abreAssunto(id, foco) {
+  vidFecha();
+  S.ass = { id, d: null, tela: 'assunto', vid: 0, perg: null, fim: null, erro: '', anima: true }; render();
+  try { S.ass.d = await api('assunto', { assunto_id: id }); } catch (e) { if (S.ass && S.ass.id === id) { S.ass.erro = e.message; render(); } return; }
+  if (!S.ass || S.ass.id !== id) return;
+  if (foco && foco.videoaula_id) { const k = S.ass.d.videos.findIndex(v => v.id === foco.videoaula_id); if (k >= 0) { abreVideo(k); return; } }
+  if (foco && foco.tipo === 'perguntas') { abrePerguntas(); return; }
+  render();
+}
+function abreVideo(k) { const a = S.ass; a.vid = k; a.tela = 'video'; vidAbre(a.d.videos[k]); render(); }
+async function abrePerguntas() {
+  const a = S.ass; vidFecha(); a.tela = 'perg'; a.perg = null; render();
+  try {
+    const r = await api('perguntas-iniciar', { assunto_id: a.id });
+    const i = r.perguntas.findIndex(x => x.resposta === undefined);
+    a.perg = { lista: r.perguntas, i: i < 0 ? r.perguntas.length - 1 : i };
+  } catch (e) { torrada(e.message); a.tela = 'assunto'; }
+  if (S.ass === a) render();
+}
+async function responde(v) {
+  const a = S.ass, p = a.perg, q = p.lista[p.i];
+  if (S.ocupado || q.resposta !== undefined) return;
+  S.ocupado = true;
+  try {
+    const r = await api('pergunta-responder', { assunto_id: a.id, pergunta_id: q.id, resposta: v === 'C' });
+    q.resposta = v === 'C'; q.acertou = r.acertou; q.gabarito_certo = r.gabarito_certo; q.comentario = r.comentario; q.trecho_lei = r.trecho_lei;
+    if (r.fim) a.fim = r.fim;
+  } catch (e) { torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass === a) render();
+}
+async function proxima() {
+  const a = S.ass, p = a.perg;
+  if (p.lista.every(x => x.resposta !== undefined)) {
+    if (!a.fim) { a.tela = 'assunto'; render(); return; }
+    a.tela = 'fim';
+    if (a.fim.concluiu) { a.d.assunto.estado = 'concluido'; a.d.assunto.acertos = a.fim.certas; a.d.assunto.porta = a.fim.porta; }
+    a.d.assunto.perguntas_em_aberto = false;
+    render(); atualizaFundo(); return;
+  }
+  p.i = p.lista.findIndex(x => x.resposta === undefined); render();
+}
+async function voltaAoAssunto() {
+  const a = S.ass; vidFecha(); a.tela = 'assunto'; render();
+  try { const d = await api('assunto', { assunto_id: a.id }); if (S.ass === a && a.tela === 'assunto') { a.d = d; render(); } } catch (e) {}
+}
+
+// ---------- Eventos
+const ACOES = {
+  aba: v => { if (ABAS.find(a => a[0] === v)[2]) { try { history.replaceState(null, '', location.pathname + location.search + (v === 'hoje' ? '' : '#' + v)); } catch (e) {} abreAba(v); } },
+  sub: v => { S.sub = v; S.rot = null; S.manter = false; render(); },
+  disc: v => { S.aberta = S.aberta === v ? null : v; S.manter = true; render(); },
+  assunto: v => abreAssunto(v),
+  tarefa: v => { const m = S.d.missao, t = m.tarefas.concat(m.proxima ? [m.proxima] : []).find(x => x.id === v); if (t) abreAssunto(t.assunto_id, t.feita ? null : t); },
+  modelo: v => { S.rot = MODELOS[v][1].slice(); S.rotModelo = v; S.manter = true; render(); },
+  hora: v => { const [i, d] = v.split(',').map(Number); S.rot[i] = Math.max(0, Math.min(960, S.rot[i] + d)); S.rotModelo = null; S.manter = true; render(); },
+  'rotina-salvar': salvarRotina,
+  'rotina-desfaz': () => { S.rot = null; S.manter = true; render(); },
+  'as-vid': v => abreVideo(+v),
+  'as-perg': abrePerguntas,
+  'as-resp': responde,
+  'as-prox': proxima,
+  'as-volta': voltaAoAssunto,
+  'as-fecha': () => { vidFecha(); S.ass = null; abreAba(S.aba); },
+  recarregar: inicio,
+  sair,
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-ac]');
+  if (!b || b.disabled) return;
+  const f = ACOES[b.dataset.ac];
+  if (f) f(b.dataset.v);
+});
+document.addEventListener('submit', e => {
+  if (e.target.id === 'f-login') { e.preventDefault(); entrar(); }
+  else if (e.target.id === 'f-convite') { e.preventDefault(); criarSenha(); }
+});
+let larguraDesk = modoDesk();
+window.addEventListener('resize', () => { if (modoDesk() !== larguraDesk) { larguraDesk = modoDesk(); if (S.tela === 'app') { S.manter = true; render(); } } });
+window.addEventListener('pagehide', () => vidFecha());
+inicio();
