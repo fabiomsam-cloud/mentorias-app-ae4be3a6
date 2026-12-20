@@ -37,3 +37,18 @@ body { height: 100dvh; background: var(--fundo); }
 
 /* a tela do assunto só sobe na abertura; nas trocas de passo ela não pisca */
 .estudo.parada { animation: none; }
+
+/* questões no formato da banca, revisão e cartões */
+.enun { font-size: 16.5px; line-height: 1.55; }
+.apoio { font-size: 14px; line-height: 1.55; color: var(--texto); background: var(--fundo); border: 1px solid var(--linha); border-radius: 10px; padding: 12px 14px; white-space: pre-line; max-height: 260px; overflow-y: auto; }
+.alts { display: flex; flex-direction: column; gap: 8px; }
+.alts button { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px; border-radius: 9px; background: #fff; border: 1px solid var(--borda); font-size: 14.5px; line-height: 1.45; }
+.alts button b { font: 800 13px/1.6 var(--titulo); color: var(--petroleo); min-width: 16px; }
+.alts button.sel-c { border-color: var(--certo); background: var(--certo-fraco); }
+.alts button.sel-e { border-color: var(--erro); background: var(--erro-fraco); }
+.dois button:disabled, .alts button:disabled, .tres button:disabled { cursor: default; }
+.card-f { text-align: left; }
+.card-f:disabled { cursor: default; color: inherit; }
+.card-f small { color: var(--suave); font-size: 12px; }
+.tres button { min-height: 48px; }
+.fixo { white-space: nowrap; }

@@ -87,6 +87,10 @@ const pc = n => String(n).replace('.', ',') + '%';
 const primeiro = n => String(n || '').trim().split(/\s+/)[0] || '';
 const faixa = (cor, graus, cls = '') => `<div class="faixa ${cls}" style="--cor:${CORES[cor]}" role="img" aria-label="Faixa ${cor}, ${graus} de 4 graus"><div class="ponta">${[0, 1, 2, 3].map(i => `<i class="${i < graus ? 's' : ''}"></i>`).join('')}</div></div>`;
 const nomeFaixa = f => 'Faixa ' + f.faixa + (f.grau ? ', ' + f.grau + 'º grau' : '');
+const emDias = n => n <= 0 ? 'hoje' : n === 1 ? 'amanhã' : 'em ' + n + ' dias';
+const plural = (n, um, varios) => n === 1 ? '1 ' + um : n + ' ' + varios;
+const TEMPO_CONTA = 'Conta o tempo de vídeo, das perguntas, das questões e das revisões.';
+const rotVolta = () => S.aba === 'hoje' ? 'Voltar para a missão' : S.aba === 'plano' ? 'Voltar para o plano' : 'Voltar';
 const modoDesk = () => window.innerWidth >= 900;
 let relogio;
 function torrada(t) { const e = el('torrada'); e.textContent = t; e.hidden = false; clearTimeout(relogio); relogio = setTimeout(() => { e.hidden = true; }, 3800); }
@@ -167,11 +171,13 @@ async function salvarRotina() {
 }
 
 // ---------- Hoje
-const rotuloTipo = t => t.tipo === 'video' ? 'Videoaula' : 'Perguntas';
-const nomeTarefa = t => t.tipo === 'video' ? t.video : `${t.assunto} · ${S.d.numeros.perguntas} perguntas`;
+const ROTULO = { video: 'Videoaula', perguntas: 'Perguntas', questoes: 'Questões', cartoes: 'Cartões' };
+const rotuloTipo = t => t.tipo === 'revisao' ? 'Revisão de ' + plural(t.etapa, 'dia', 'dias') + ' · ' + t.disciplina : t.tipo === 'cartoes' ? 'Cartões · Revisão do dia' : ROTULO[t.tipo] + ' · ' + t.disciplina;
+const nomeTarefa = t => t.tipo === 'video' ? t.video : t.tipo === 'cartoes' ? plural(t.n, 'cartão', 'cartões') + ' de vários assuntos'
+  : `${t.assunto} · ${t.tipo === 'perguntas' ? t.n + ' perguntas' : t.tipo === 'questoes' ? plural(t.n, 'questão', 'questões') : plural(t.n, 'item', 'itens')}`;
 const tarefaHtml = t => `<button class="tarefa ${t.feita ? 'feita' : ''}" data-ac="tarefa" data-v="${t.id}">
     <span class="bola">${t.feita ? '✓' : ''}</span>
-    <span><span class="tipo">${rotuloTipo(t)} · ${esc(t.disciplina)}</span><br><span class="nome">${esc(nomeTarefa(t))}</span></span>
+    <span><span class="tipo">${esc(rotuloTipo(t))}</span><br><span class="nome">${esc(nomeTarefa(t))}</span></span>
     <small class="num">${t.min} min</small></button>`;
 function cartaoFaixa(d) {
   const f = d.faixa, s = d.semana;
@@ -187,7 +193,7 @@ function cartaoSemana(s) {
   return `<div class="cartao"><div class="linha"><h2>Sua semana</h2><small>${n === 1 ? '1 janela acesa' : n + ' janelas acesas'}</small></div>
     <div class="semana">${dias.map((x, i) => `<div><i class="${s.janelas[i] ? 's' : ''} ${i === s.hoje_i ? 'hoje' : ''}"></i>${x}</div>`).join('')}</div>
     <div class="falta"><div class="linha"><span>Tempo estudado</span><b class="num">${hm(s.feito_min)} de ${hm(s.carga_min)}</b></div><div class="trilho ${s.meta_min && s.feito_min >= s.meta_min ? 'verde' : ''}"><b style="width:${s.carga_min ? Math.min(100, s.feito_min / s.carga_min * 100) : 0}%"></b></div></div>
-    <small>Conta o tempo de vídeo e o das perguntas. A semana vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
+    <small>${TEMPO_CONTA} A semana vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
 }
 function cartaoMissao(d) {
   const m = d.missao, prox = m.tarefas.find(t => !t.feita);
@@ -201,6 +207,7 @@ function cartaoMissao(d) {
   }
   return `<div class="cartao"><div class="linha"><h2>Missão de hoje</h2><small class="num">${minOuHoras(m.total_min)}</small></div>
     <div class="tarefas">${m.tarefas.map(tarefaHtml).join('')}</div>
+    ${m.revisao.adiadas.revisoes + m.revisao.adiadas.cartoes > 0 ? '<small>A revisão não passa de um terço do seu tempo de hoje. O que não coube volta amanhã, sem dívida acumulada.</small>' : ''}
     ${prox ? `<button class="botao" data-ac="tarefa" data-v="${prox.id}">${m.tarefas.some(t => t.feita) ? 'Continuar' : 'Começar'}</button>`
       : `<span class="chip ok" style="align-self:flex-start">Missão cumprida · janela de hoje acesa</span>${m.proxima ? `<button class="botao sec" data-ac="tarefa" data-v="${m.proxima.id}">Adiantar a próxima tarefa</button>` : ''}`}</div>`;
 }
@@ -284,13 +291,14 @@ function asMedidores() {
   return `<div class="cartao"><div class="linha"><h2>Edital coberto</h2><b class="num">${pc(d.cobertura)}</b></div><div class="trilho"><b style="width:${f.limiar ? Math.min(100, d.cobertura / f.limiar * 100) : 100}%"></b></div>
       <small>Só anda quando você responde as perguntas do assunto.${f.proxima && d.cobertura < f.limiar ? ` Faltam ${pc(Math.round((f.limiar - d.cobertura) * 10) / 10)} para o exame da faixa ${f.proxima}.` : ''}</small></div>
     <div class="cartao"><div class="linha"><h2>Sua semana</h2><b class="num">${hm(s.feito_min)} de ${hm(s.carga_min)}</b></div><div class="trilho ${s.meta_min && s.feito_min >= s.meta_min ? 'verde' : ''}"><b style="width:${s.carga_min ? Math.min(100, s.feito_min / s.carga_min * 100) : 0}%"></b></div>
-      <small>Conta o tempo de vídeo e o das perguntas. A semana vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
+      <small>${TEMPO_CONTA} A semana vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
 }
 function asInicio(a) {
   const x = a.d.assunto, vs = a.d.videos, pacote = x.estado !== 'em_producao', feito = x.estado === 'concluido', n = S.d.numeros;
   const tot = vs.reduce((s, v) => s + Math.round((v.duracao_seg || 0) / 60), 0);
   return `<div class="linha" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip ${CHIP_ESTADO[x.estado][1]}">${CHIP_ESTADO[x.estado][0]}</span></div>
     ${feito ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Assunto concluído ${x.porta === 'video' ? 'pelo vídeo e pelas perguntas' : 'pelas perguntas'}</h2><p>Você acertou ${x.acertos} das ${n.perguntas} perguntas. Este assunto já conta no seu edital coberto.</p></div>` : ''}
+    ${feito ? asFixacao(a) : ''}
     <div class="cartao"><div class="linha"><h2>Aula interativa</h2><span class="chip neutro">Em produção</span></div><small>A aula em blocos deste assunto ainda está sendo feita. ${pacote && vs.length ? 'Enquanto isso, a videoaula é o caminho do seu plano.' : 'Quando ficar pronta, ela entra na sua missão.'}</small></div>
     <div class="cartao ${pacote && !feito && vs.length ? 'luz' : ''}"><div class="linha"><h2>Videoaula do professor</h2>${pacote && !feito && vs.length ? '<span class="chip">É o caminho do seu plano</span>' : vs.length ? `<small class="num">${vs.length === 1 ? '1 vídeo' : vs.length + ' vídeos'}${tot ? ' · ' + minOuHoras(tot) : ''}</small>` : ''}</div>
       ${vs.length ? `<div>${vs.map((v, k) => `<button class="as-vid ${v.concluida ? 'visto' : ''}" data-ac="as-vid" data-v="${k}"><i>${v.concluida ? '✓' : '▶'}</i><span><b>${esc(v.titulo)}</b><small class="num">${v.duracao_seg ? Math.round(v.duracao_seg / 60) + ' min' : ''}${v.concluida ? ' · <span class="ja">você já assistiu esta aula</span>' : v.segundos ? ' · assistido até ' + Math.floor(v.segundos / 60) + ' min' : ''}${v.outros.length ? '<br>Também trata de: ' + esc(v.outros.join(', ')) : ''}</small></span><small>${v.concluida ? 'Rever' : 'Assistir'}</small></button>`).join('')}</div>
@@ -299,6 +307,18 @@ function asInicio(a) {
     ${pacote && !feito ? `<div class="cartao"><div class="linha"><h2>${x.perguntas_em_aberto ? 'Perguntas em andamento' : 'Já sabe este assunto?'}</h2><small>${n.perguntas} perguntas</small></div><small>${x.perguntas_em_aberto ? 'Você começou as perguntas deste assunto e ainda não terminou.' : `Você pode ir direto para as perguntas. Quem acerta ${n.corte} das ${n.perguntas} conclui o assunto, com ou sem aula.`}</small><button class="botao sec" data-ac="as-perg">${x.perguntas_em_aberto ? 'Continuar as perguntas' : 'Responder as perguntas'}</button></div>` : ''}
     ${!pacote ? `<p class="nota"><b>Por que este assunto ainda não está no seu plano.</b> Um assunto só entra no plano quando tem explicação e perguntas prontas. ${vs.length ? 'A videoaula já pode ser assistida, e o assunto entra sozinho quando as perguntas chegarem.' : 'Ele entra sozinho quando ficar pronto.'}</p>` : ''}
     <div class="so-cel">${asMedidores()}</div>`;
+}
+// Depois de concluído, o assunto segue em três frentes: as questões no formato da banca, a revisão e os cartões.
+function asFixacao(a) {
+  const q = a.d.questoes, r = a.d.revisao, k = a.d.cartoes, n = S.d.numeros;
+  const etapas = `<div class="linha" style="justify-content:flex-start;gap:6px;flex-wrap:wrap">${[1, 7, 30].map(e => `<span class="chip ${r.etapa === e ? '' : 'neutro'}">${plural(e, 'dia', 'dias')}</span>`).join('')}</div>`;
+  return `<div class="cartao ${q.feitas ? '' : 'luz'}"><div class="linha"><h2>Questões no formato da banca</h2>${q.feitas ? `<small class="num fixo">${q.certas} de ${q.total} certas</small>` : `<small>${plural(n.questoes, 'questão', 'questões')}</small>`}</div>
+      <small>${q.feitas ? (q.certas === q.total ? 'Você já respondeu as questões deste assunto e acertou todas.' : 'Você já respondeu as questões deste assunto. As que errou estão no seu caderno de erros e voltam na revisão.') : q.em_aberto ? `Você respondeu ${q.respondidas} de ${q.total} questões e ainda não terminou.` : 'Agora o assunto como ele cai na prova. As questões fixam o que você viu; o edital coberto já contou nas perguntas.'}</small>
+      ${q.feitas ? '<button class="botao sec" data-ac="as-quest">Rever as minhas respostas</button>' : `<button class="botao" data-ac="as-quest">${q.em_aberto ? 'Continuar as questões' : 'Responder as questões'}</button>`}</div>
+    <div class="cartao"><div class="linha"><h2>Revisão</h2>${r.id ? `<span class="chip ${r.em <= 0 ? '' : 'neutro'}">volta ${emDias(r.em)}</span>` : r.fechou ? '<span class="chip ok">ciclo completo</span>' : ''}</div>
+      ${r.id ? etapas : ''}
+      <small>${r.id ? 'Este assunto volta sozinho na sua revisão em 1, 7 e 30 dias. Acertando, o intervalo estica; errando, ele volta mais cedo.' : r.fechou ? 'Este assunto completou as revisões de 1, 7 e 30 dias.' : 'A revisão deste assunto entra na sua agenda em instantes.'}${k ? ` ${plural(k, 'cartão deste assunto está', 'cartões deste assunto estão')} na sua revisão.` : ''}</small>
+      ${r.id && r.em <= 0 ? `<button class="botao sec" data-ac="as-rev" data-v="${r.id}">Fazer a revisão agora</button>` : ''}</div>`;
 }
 function asVideo(a) {
   const x = a.d.assunto, v = a.d.videos[a.vid], pacote = x.estado !== 'em_producao', feito = x.estado === 'concluido', n = S.d.numeros;
@@ -329,17 +349,62 @@ function asFim(a) {
     <button class="botao" data-ac="as-volta">Voltar ao assunto</button><button class="botao sec" data-ac="as-perg">Tentar as perguntas de novo</button>`;
   return `<div class="feito-g"><i></i><span class="chip ok">Assunto concluído</span><h1>${esc(x.nome)}</h1>
     <div class="as-m" style="width:100%;text-align:left"><div><b class="num">${f.certas} de ${f.total}</b><span>perguntas certas</span></div><div><b class="num">${pc(f.cobertura_antes)} → ${pc(f.cobertura_depois)}</b><span>do edital coberto</span></div></div>
-    <p class="suave">O assunto saiu da fila do seu plano.</p></div>
-    <button class="botao" data-ac="as-fecha">Voltar para a missão</button><button class="botao sec" data-ac="as-volta">Ver o assunto</button>`;
+    <p class="suave">${f.cartoes ? `Os seus ${plural(f.cartoes, 'cartão entra', 'cartões entram')} na revisão de amanhã, e as ${f.questoes} questões no formato da banca entram na tarefa de Questões.` : `As ${f.questoes} questões no formato da banca entram na tarefa de Questões, e o assunto volta na sua revisão de amanhã.`}</p></div>
+    <button class="botao" data-ac="as-quest">Responder as ${f.questoes} questões agora</button><button class="botao sec" data-ac="as-fecha">${rotVolta()}</button>`;
+}
+
+// ---------- Questões no formato da banca e revisão do assunto (o mesmo passo a passo, com fins diferentes)
+function asItens(a) {
+  const L = a.lote; if (!L) return `<p class="espera">${a.erro ? esc(a.erro) : 'Separando as questões…'}</p>`;
+  const q = L.lista[L.i], resp = L.lista.filter(x => x.resposta !== undefined), certas = resp.filter(x => x.acertou).length, r = q.resposta !== undefined, ce = q.tipo === 'certo_errado';
+  const gab = ce ? (q.gabarito === 'C' ? 'certo' : 'errado') : 'a letra ' + q.gabarito;
+  return `<div class="linha"><small>${L.tipo === 'revisao' ? 'Revisão de ' + plural(L.etapa, 'dia', 'dias') + ' · item' : 'Questão'} ${L.i + 1} de ${L.lista.length} · ${ce ? 'julgue como certo ou errado' : 'marque a alternativa correta'}</small><small class="num fixo">${plural(certas, 'certa', 'certas')}</small></div>
+    <div class="trilho"><b style="width:${resp.length / L.lista.length * 100}%"></b></div>
+    ${q.selo ? `<div class="linha" style="justify-content:flex-start"><span class="chip neutro">Já caiu · ${esc([q.selo.banca, q.selo.ano].filter(Boolean).join(' '))}${q.selo.cargo || q.selo.orgao ? ' · ' + esc(q.selo.cargo || q.selo.orgao) : ''}</span></div>` : ''}
+    ${q.apoio ? `<div class="apoio">${esc(q.apoio)}</div>` : ''}
+    <p class="enun">${esc(q.enunciado)}</p>
+    ${ce ? `<div class="dois">${[['C', 'Certo'], ['E', 'Errado']].map(o => `<button data-ac="it-resp" data-v="${o[0]}" ${r || S.ocupado ? 'disabled' : ''} class="${r && q.resposta === o[0] ? (q.acertou ? 'sel-c' : 'sel-e') : ''}">${o[1]}</button>`).join('')}</div>`
+      : `<div class="alts">${q.alternativas.map(o => `<button data-ac="it-resp" data-v="${o.letra}" ${r || S.ocupado ? 'disabled' : ''} class="${r && q.gabarito === o.letra ? 'sel-c' : r && q.resposta === o.letra ? 'sel-e' : ''}"><b>${o.letra}</b><span>${esc(o.texto)}</span></button>`).join('')}</div>`}
+    ${r ? `<div class="gabarito ${q.acertou ? '' : 'errou'}"><b>${q.acertou ? 'Você acertou.' : 'Você errou. O item vai para o seu caderno de erros.'}</b><br>Gabarito: ${gab}. ${esc(q.comentario || '')}${q.trecho_lei ? `<br><small>${esc(q.trecho_lei)}</small>` : ''}</div>
+      <button class="botao" data-ac="it-prox">${resp.length === L.lista.length && !(L.rever && L.i < L.lista.length - 1) ? 'Ver o resultado' : L.tipo === 'revisao' ? 'Próximo item' : 'Próxima questão'}</button>` : ''}`;
+}
+function asLoteFim(a) {
+  const f = a.lote.fim, erros = f.total - f.certas, x = a.d.assunto;
+  if (f.tipo === 'tarefa') return `<div class="feito-g"><i></i><span class="chip ok">Questões concluídas</span><h1>${f.certas} de ${f.total} certas</h1>
+      <p class="suave">${erros ? `${plural(erros, 'item foi', 'itens foram')} para o seu caderno de erros e ${erros === 1 ? 'volta' : 'voltam'} na revisão.` : 'Nenhum erro desta vez.'}${f.revisao_em !== null ? ` Este assunto volta na sua revisão ${emDias(f.revisao_em)}.` : ''}</p></div>
+    <button class="botao" data-ac="as-fecha">${rotVolta()}</button><button class="botao sec" data-ac="as-volta">Ver o assunto</button>`;
+  const R = { esticou: ['Revisão em dia', 'ok', `O intervalo esticou: este assunto volta ${emDias(f.proxima_em)}.`], fechou: ['Ciclo completo', 'ok', 'Este assunto completou as revisões de 1, 7 e 30 dias.'],
+    manteve: ['Quase lá', '', `O intervalo ficou igual: este assunto volta de novo ${emDias(f.proxima_em)}.`], encurtou: ['Precisa de reforço', '', `O intervalo encurtou: este assunto volta ${emDias(f.proxima_em)}. Vale rever a explicação antes.`] }[f.resultado];
+  return `<div class="feito-g">${f.resultado === 'encurtou' ? '' : '<i></i>'}<span class="chip ${R[1]}">${R[0]}</span><h1>${f.certas} de ${f.total} certas</h1><p class="suave">${esc(x.nome)}. ${R[2]}</p></div>
+    <button class="botao" data-ac="as-fecha">${rotVolta()}</button><button class="botao sec" data-ac="as-volta">${f.resultado === 'encurtou' ? 'Rever o assunto' : 'Ver o assunto'}</button>`;
+}
+
+// ---------- Cartões de revisão
+function asCartoes(a) {
+  const c = a.cart; if (!c) return `<p class="espera">${a.erro ? esc(a.erro) : 'Separando os cartões…'}</p>`;
+  if (!c.lista.length) return `<div class="feito-g"><span class="chip neutro">Nada para hoje</span><h1>Nenhum cartão vencido</h1><p class="suave">Os cartões voltam sozinhos no dia certo.</p></div><button class="botao" data-ac="as-fecha">${rotVolta()}</button>`;
+  if (c.i >= c.lista.length) return `<div class="feito-g"><i></i><span class="chip ok">Cartões de hoje feitos</span><h1>${plural(c.lista.length, 'cartão revisado', 'cartões revisados')}</h1>
+      <div class="as-m" style="width:100%;text-align:left;grid-template-columns:repeat(3,1fr)"><div><b class="num">${c.notas.acertei}</b><span>acertei</span></div><div><b class="num">${c.notas.dificil}</b><span>difícil</span></div><div><b class="num">${c.notas.errei}</b><span>errei</span></div></div>
+      <p class="suave">O cartão errado volta amanhã. O acertado volta mais tarde.${c.ficam ? ` Outros ${plural(c.ficam, 'cartão fica', 'cartões ficam')} para amanhã, porque a revisão não passa de um terço do seu tempo.` : ''}</p></div>
+    <button class="botao" data-ac="as-fecha">${rotVolta()}</button>`;
+  const k = c.lista[c.i];
+  return `<div class="linha"><small>Cartão ${c.i + 1} de ${c.lista.length} · ${c.virado ? 'como você se saiu?' : 'toque para ver a resposta'}</small></div>
+    <div class="trilho"><b style="width:${c.i / c.lista.length * 100}%"></b></div>
+    <button class="card-f ${c.virado ? 'virado' : ''}" data-ac="ct-vira" ${c.virado ? 'disabled' : ''}><span>${esc(k.frente)}</span>${c.virado ? `<b style="color:var(--luz)">${esc(k.verso)}</b><small>${esc(k.disciplina)} · ${esc(k.assunto)}</small>` : ''}</button>
+    ${c.virado ? `<div class="tres">${[['errei', 'Errei'], ['dificil', 'Difícil'], ['acertei', 'Acertei']].map(o => `<button data-ac="ct-nota" data-v="${o[0]}" ${S.ocupado ? 'disabled' : ''}>${o[1]}</button>`).join('')}</div>
+      <small>O cartão errado volta mais cedo. O acertado volta mais tarde.</small>` : ''}`;
 }
 function telaAss() {
   const a = S.ass;
   const anima = a.anima ? '' : ' parada'; a.anima = false;
+  if (a.modo === 'cartoes') return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button>
+      <div><small style="color:var(--luz);font-weight:700">Revisão do dia</small><h2 style="margin-top:4px">Cartões de hoje</h2></div></header>
+    <div class="miolo"><div class="corpo">${asCartoes(a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
   if (!a.d) return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button></header><div class="miolo"><div class="corpo">${a.erro ? `<p class="erro-f">${esc(a.erro)}</p>` : '<p class="espera">Abrindo o assunto…</p>'}</div></div></div>`;
-  const ini = a.tela === 'assunto', x = a.d.assunto;
+  const ini = a.tela === 'assunto' || (a.direto && (a.tela === 'itens' || a.tela === 'lfim')), x = a.d.assunto;
   return `<div class="estudo${anima}"><header><button class="voltar" data-ac="${ini ? 'as-fecha' : 'as-volta'}">← ${ini ? 'Voltar' : 'Voltar ao assunto'}</button>
       <div><small style="color:var(--luz);font-weight:700">${esc(x.disciplina)}</small><h2 style="margin-top:4px">${esc(x.nome)}</h2></div></header>
-    <div class="miolo"><div class="corpo">${{ assunto: asInicio, video: asVideo, perg: asPerg, fim: asFim }[a.tela](a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
+    <div class="miolo"><div class="corpo">${{ assunto: asInicio, video: asVideo, perg: asPerg, fim: asFim, itens: asItens, lfim: asLoteFim }[a.tela](a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
 }
 
 // O player avisa o tempo do vídeo por mensagem. O app soma os segundos tocados e avisa o servidor de tempos em tempos.
@@ -445,6 +510,7 @@ async function abreAssunto(id, foco) {
   if (!S.ass || S.ass.id !== id) return;
   if (foco && foco.videoaula_id) { const k = S.ass.d.videos.findIndex(v => v.id === foco.videoaula_id); if (k >= 0) { abreVideo(k); return; } }
   if (foco && foco.tipo === 'perguntas') { abrePerguntas(); return; }
+  if (foco && foco.tipo === 'questoes') { if (S.ass.d.assunto.estado === 'concluido') { abreQuestoes(); return; } torrada('As questões abrem depois das perguntas do assunto.'); }
   render();
 }
 function abreVideo(k) { const a = S.ass; a.vid = k; a.tela = 'video'; vidAbre(a.d.videos[k]); render(); }
@@ -480,8 +546,67 @@ async function proxima() {
   }
   p.i = p.lista.findIndex(x => x.resposta === undefined); render();
 }
+// Questões e revisão: o servidor sorteia os itens e guarda cada resposta; dá para parar e continuar depois.
+function montaLote(a, r) {
+  const i = r.itens.findIndex(x => x.resposta === undefined);
+  a.lote = { tipo: r.tipo, etapa: r.etapa, lista: r.itens, i: i < 0 ? 0 : i, fim: r.fim, rever: !!r.fim };
+  a.tela = r.fim && r.tipo === 'revisao' ? 'lfim' : 'itens';
+}
+async function abreQuestoes() {
+  const a = S.ass; vidFecha(); a.tela = 'itens'; a.lote = null; a.erro = ''; a.direto = false; render();
+  try { montaLote(a, await api('questoes-iniciar', { assunto_id: a.id })); } catch (e) { torrada(e.message); a.tela = 'assunto'; }
+  if (S.ass === a) render();
+}
+async function abreRevisao(rid, assuntoId) {
+  vidFecha();
+  const a = S.ass = { id: assuntoId, d: null, tela: 'itens', vid: 0, perg: null, fim: null, lote: null, erro: '', anima: true, direto: true }; render();
+  try { a.d = await api('assunto', { assunto_id: assuntoId }); montaLote(a, await api('revisao-iniciar', { revisao_id: rid })); }
+  catch (e) { if (S.ass === a) { if (a.d) { torrada(e.message); a.tela = 'assunto'; a.direto = false; } else a.erro = e.message; } }
+  if (S.ass === a) render();
+}
+async function respondeItem(v) {
+  const a = S.ass, L = a.lote, q = L.lista[L.i];
+  if (S.ocupado || q.resposta !== undefined) return;
+  S.ocupado = true;
+  try {
+    const r = await api('item-responder', { item_id: q.id, resposta: v });
+    q.resposta = v; q.acertou = r.acertou; q.gabarito = r.gabarito; q.comentario = r.comentario; q.trecho_lei = r.trecho_lei;
+    if (r.fim) L.fim = r.fim;
+  } catch (e) { torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass === a) render();
+}
+function proximoItem() {
+  const a = S.ass, L = a.lote;
+  if (L.lista.every(x => x.resposta !== undefined)) {
+    if (L.rever && L.i < L.lista.length - 1) { L.i++; render(); return; }
+    if (!L.fim) { voltaAoAssunto(); return; }
+    a.tela = 'lfim'; render(); if (!L.rever) atualizaFundo(); return;
+  }
+  const depois = L.lista.findIndex((x, k) => k > L.i && x.resposta === undefined);
+  L.i = depois >= 0 ? depois : L.lista.findIndex(x => x.resposta === undefined); render();
+}
+// Cartões: o aluno vira o cartão e diz como se saiu; é a avaliação dele que marca a volta do cartão.
+async function abreCartoes() {
+  vidFecha();
+  const a = S.ass = { modo: 'cartoes', id: null, d: null, tela: 'cartoes', cart: null, erro: '', anima: true }; render();
+  try { const r = await api('cartoes-hoje'); a.cart = { lista: r.cartoes, i: 0, virado: false, ficam: r.ficam, notas: { errei: 0, dificil: 0, acertei: 0 } }; }
+  catch (e) { a.erro = e.message; }
+  if (S.ass === a) render();
+}
+async function avaliaCartao(nota) {
+  const a = S.ass, c = a.cart, k = c.lista[c.i];
+  if (S.ocupado || !c.virado) return;
+  S.ocupado = true;
+  try { await api('cartao-avaliar', { cartao_id: k.id, nota }); c.notas[nota]++; c.i++; c.virado = false; }
+  catch (e) { torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass !== a) return;
+  render();
+  if (c.i >= c.lista.length) atualizaFundo();
+}
 async function voltaAoAssunto() {
-  const a = S.ass; vidFecha(); a.tela = 'assunto'; render();
+  const a = S.ass; vidFecha(); a.tela = 'assunto'; a.direto = false; render();
   try { const d = await api('assunto', { assunto_id: a.id }); if (S.ass === a && a.tela === 'assunto') { a.d = d; render(); } } catch (e) {}
 }
 
@@ -491,7 +616,13 @@ const ACOES = {
   sub: v => { S.sub = v; S.rot = null; S.manter = false; render(); },
   disc: v => { S.aberta = S.aberta === v ? null : v; S.manter = true; render(); },
   assunto: v => abreAssunto(v),
-  tarefa: v => { const m = S.d.missao, t = m.tarefas.concat(m.proxima ? [m.proxima] : []).find(x => x.id === v); if (t) abreAssunto(t.assunto_id, t.feita ? null : t); },
+  tarefa: v => {
+    const m = S.d.missao, t = m.tarefas.concat(m.proxima ? [m.proxima] : []).find(x => x.id === v);
+    if (!t) return;
+    if (t.tipo === 'cartoes') { if (t.feita) torrada('Os cartões de hoje já foram revisados.'); else abreCartoes(); }
+    else if (t.tipo === 'revisao') abreRevisao(t.revisao_id, t.assunto_id);
+    else abreAssunto(t.assunto_id, t.feita ? null : t);
+  },
   modelo: v => { S.rot = MODELOS[v][1].slice(); S.rotModelo = v; S.manter = true; render(); },
   hora: v => { const [i, d] = v.split(',').map(Number); S.rot[i] = Math.max(0, Math.min(960, S.rot[i] + d)); S.rotModelo = null; S.manter = true; render(); },
   'rotina-salvar': salvarRotina,
@@ -501,6 +632,12 @@ const ACOES = {
   'as-resp': responde,
   'as-prox': proxima,
   'as-volta': voltaAoAssunto,
+  'as-quest': abreQuestoes,
+  'as-rev': v => abreRevisao(v, S.ass.id),
+  'it-resp': respondeItem,
+  'it-prox': proximoItem,
+  'ct-vira': () => { const c = S.ass && S.ass.cart; if (c && !c.virado) { c.virado = true; render(); } },
+  'ct-nota': avaliaCartao,
   'as-fecha': () => { vidFecha(); S.ass = null; abreAba(S.aba); },
   recarregar: inicio,
   sair,
