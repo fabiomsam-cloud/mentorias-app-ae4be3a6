@@ -69,3 +69,39 @@ button.passo:disabled { cursor: default; }
 .cal-sem .dia.quieto { padding-top: 10px; padding-bottom: 10px; }
 .cal-sem .dia.quieto > small { display: none; }
 .desk .cal-sem .dia.quieto > small { display: block; }
+
+/* Prova com relógio: exame de faixa e simuladão da turma. */
+.estudo header > .linha { align-items: flex-end; }
+.pv-relogio { font: 800 19px/1 var(--titulo); letter-spacing: -.02em; background: var(--petroleo); color: #fff; padding: 9px 12px; border-radius: 9px; white-space: nowrap; min-width: 74px; text-align: center; }
+.pv-relogio.fim { background: var(--laranja); color: var(--petroleo); }
+.pv-nav, .pv-fim { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pv-fim { margin-top: 6px; }
+.pv-fim .botao:only-child { grid-column: 1 / -1; }
+.pv-mapa { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 6px; }
+.pv-mapa button { height: 38px; border-radius: 7px; border: 1px solid var(--borda); background: #fff; font: 700 12.5px/1 var(--corpo); text-align: center; }
+.pv-mapa button.m { background: var(--azul); border-color: var(--azul); color: #fff; }
+.pv-mapa button.a { outline: 2px solid var(--laranja); outline-offset: 1px; }
+.pv-cr { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 18px; }
+.pv-cr div { display: grid; grid-template-columns: 34px repeat(auto-fit, minmax(36px, 1fr)); gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--linha); }
+.pv-cr button { height: 38px; border-radius: 7px; border: 1px solid var(--borda); background: #fff; font-weight: 700; text-align: center; }
+.pv-cr button.sel { background: var(--petroleo); border-color: var(--petroleo); color: #fff; }
+.rk { display: flex; flex-direction: column; }
+.rk div { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; padding: 9px 0; border-top: 1px solid var(--linha); font-size: 14px; align-items: center; }
+.rk div.eu { background: var(--laranja-fraco); margin: 0 -10px; padding: 9px 10px; border-radius: 8px; border-top-color: transparent; }
+.gab { border: 1px solid var(--linha); border-left: 4px solid var(--borda); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
+.gab.c { border-left-color: var(--certo); }
+.gab.e { border-left-color: var(--erro); }
+.gab p { font-size: 14px; line-height: 1.5; }
+.pv-faixa { width: 100%; max-width: 300px; }
+/* A prova impressa (modo papel). */
+#impressao { display: none; }
+@media print {
+  body > .palco, body > .torrada { display: none !important; }
+  #impressao { display: block; font: 11pt/1.45 Georgia, 'Times New Roman', serif; color: #000; background: #fff; }
+  #impressao h1 { font: 700 16pt/1.2 Georgia, serif; margin: 0 0 4pt; }
+  #impressao h2 { font: 700 12pt/1.2 Georgia, serif; margin: 14pt 0 6pt; border-bottom: 1px solid #000; padding-bottom: 2pt; }
+  #impressao p { margin: 0 0 4pt; }
+  #impressao .it { break-inside: avoid; margin: 0 0 10pt; }
+  #impressao .ap { font-size: 10pt; border-left: 2px solid #000; padding-left: 8pt; white-space: pre-line; }
+  #impressao .op { margin-left: 14pt; }
+}

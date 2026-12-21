@@ -80,9 +80,9 @@ const ICO = {
   comunidade: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3.2 3.2 0 0 1 0 5.6M18 14.5c2 .8 3 2.9 3 5.5"/>',
   evolucao: '<path d="M3 17l5-5 4 3 8-9M15 6h5v5"/>',
 };
-const ABAS = [['hoje', 'Hoje', true], ['plano', 'Plano', true], ['simulados', 'Simulados', false], ['comunidade', 'Comunidade', false], ['evolucao', 'Evolução', true]];
-// A aba Simulados abre quando a mentoria tem diagnóstico; a Comunidade ainda não existe.
-const abaLigada = a => a[2] || (a[0] === 'simulados' && !!(S.d && S.d.entrada && S.d.entrada.diagnostico));
+const ABAS = [['hoje', 'Hoje', true], ['plano', 'Plano', true], ['simulados', 'Simulados', true], ['comunidade', 'Comunidade', false], ['evolucao', 'Evolução', true]];
+// A Comunidade ainda não existe.
+const abaLigada = a => a[2];
 const el = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hm = m => m ? Math.floor(m / 60) + 'h' + (m % 60 ? String(m % 60).padStart(2, '0') : '') : '0h';
@@ -93,7 +93,7 @@ const faixa = (cor, graus, cls = '') => `<div class="faixa ${cls}" style="--cor:
 const nomeFaixa = f => 'Faixa ' + f.faixa + (f.grau ? ', ' + f.grau + 'º grau' : '');
 const emDias = n => n <= 0 ? 'hoje' : n === 1 ? 'amanhã' : 'em ' + n + ' dias';
 const plural = (n, um, varios) => n === 1 ? '1 ' + um : n + ' ' + varios;
-const TEMPO_CONTA = 'Conta o tempo de vídeo, das perguntas, das questões e das revisões.';
+const TEMPO_CONTA = 'Conta o tempo de vídeo, das perguntas, das questões, das revisões e das provas.';
 const rotVolta = () => S.aba === 'hoje' ? 'Voltar para a missão' : S.aba === 'plano' ? 'Voltar para o plano' : 'Voltar';
 const modoDesk = () => window.innerWidth >= 900;
 let relogio;
@@ -232,11 +232,12 @@ function cartaoFaixa(d) {
         : '<div class="falta"><div class="linha"><span>Primeira vitória: fazer o diagnóstico</span></div></div>'}
       <small>A matéria do edital abre quando você terminar ${oQueFalta(e)}.</small></div>`;
   }
-  const semanaPct = s.meta_min ? Math.min(100, Math.round(s.feito_min / s.meta_min * 100)) : 0;
+  const semanaPct = s.meta_min ? Math.min(100, Math.round(s.feito_min / s.meta_min * 100)) : 0, ex = d.provas && d.provas.exame;
   return `<div class="cartao luz">${faixa(f.faixa, f.grau)}
     ${f.grau < 4 ? `<div class="falta"><div class="linha"><span>Próximo grau</span><b>falta 1 semana cumprida</b></div><div class="trilho"><b style="width:${semanaPct}%"></b></div></div>`
       : '<div class="falta"><div class="linha"><span>Graus</span><b>os 4 graus desta faixa estão completos</b></div></div>'}
-    ${f.proxima ? `<div class="falta"><div class="linha"><span>Exame da faixa ${f.proxima}</span><b class="num">${d.cobertura >= f.limiar ? 'edital suficiente' : 'faltam ' + pc(Math.round((f.limiar - d.cobertura) * 10) / 10) + ' do edital'}</b></div><div class="trilho"><b style="width:${Math.min(100, d.cobertura / f.limiar * 100)}%"></b></div></div>` : ''}
+    ${f.proxima ? `<div class="falta"><div class="linha"><span>${f.proxima === 'preta' ? 'Faixa preta, no simuladão' : 'Exame da faixa ' + f.proxima}</span><b class="num">${d.cobertura >= f.limiar ? (ex && ex.estado === 'aberto' && !ex.pelo_simuladao ? 'liberado' : 'edital suficiente') : 'faltam ' + pc(Math.round((f.limiar - d.cobertura) * 10) / 10) + ' do edital'}</b></div><div class="trilho"><b style="width:${Math.min(100, d.cobertura / f.limiar * 100)}%"></b></div></div>` : ''}
+    ${ex && !ex.pelo_simuladao && (ex.estado === 'aberto' || ex.estado === 'em_andamento') ? `<button class="botao" data-ac="pv-hoje">${ex.estado === 'aberto' ? 'Fazer o exame da faixa ' + ex.faixa : 'Continuar o exame da faixa ' + ex.faixa}</button>` : ''}
   </div>`;
 }
 function cartaoSemana(s) {
@@ -278,11 +279,19 @@ function folhaReplan() {
     <header><div><h2>Replanejar o plano</h2><small>Nada do que você já fez se perde.</small></div><button class="elo" data-ac="replan-fecha">Fechar</button></header>
     <div class="conversa"><div class="opcoes">${opcoes('pedido')}</div></div></div></div>`;
 }
+// O simuladão da turma, enquanto a janela dele está aberta.
+function cartaoSimHoje(d) {
+  const x = d.provas && d.provas.simuladao;
+  if (!x) return '';
+  return `<div class="cartao luz"><div class="linha"><h2>${esc(x.nome)}</h2><span class="chip ${x.estado === 'aberto' ? 'ok' : ''}">${x.estado === 'aberto' ? 'Aberto' : 'Em andamento'}</span></div>
+    <p>${x.estado === 'aberto' ? 'O simuladão da turma está aberto' + (x.fecha_em ? ' e fecha ' + quandoTxt(x.fecha_em) : '') + '.' : 'Você começou o simuladão e o relógio está correndo.'}</p>
+    ${x.estado === 'aberto' ? '<button class="botao sec" data-ac="aba" data-v="simulados">Ver o simuladão</button>' : `<button class="botao" data-ac="pv-abre" data-v="${x.tentativa_id}">Continuar a prova</button>`}</div>`;
+}
 function telaHoje() {
   const d = S.d;
   return `<div class="topo"><div><div class="rotulo">${esc(d.mentoria.nome)}</div><h1>${saudacao()}, ${esc(primeiro(d.eu.nome))}</h1></div><span class="chip">Faixa ${d.faixa.faixa}</span></div>
     <div class="col-b">${d.entrada.concluida_hoje ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Primeira vitória</h2><p>${d.entrada.total ? 'Você concluiu a metodologia.' : 'Você fez o diagnóstico.'} A matéria do edital está aberta.</p></div>` : ''}${cartaoFaixa(d)}${cartaoSemana(d.semana)}</div>
-    <div class="col-a">${cartaoVolta(d)}${cartaoMissao(d)}</div>`;
+    <div class="col-a">${cartaoSimHoje(d)}${cartaoVolta(d)}${cartaoMissao(d)}</div>`;
 }
 
 // ---------- Plano
@@ -466,25 +475,316 @@ function telaEvolucao() {
   <div class="col-b">
     <div class="cartao"><div class="linha"><h2>Suas janelas</h2><small>cada dia estudado acende uma</small></div>
       <div class="predio">${e.dias.map(x => `<i class="${x ? 's' : ''}"></i>`).join('')}</div><small>Os últimos 35 dias.</small></div>
+    ${e.medidas && e.medidas.length ? `<div class="cartao"><div class="linha"><h2>Suas medidas</h2><small>do ponto de partida até hoje</small></div>
+      <div class="barras">${e.medidas.map(m => `<div><span>${esc(m.tipo === 'diagnostico' ? 'Diagnóstico' : m.tipo === 'exame_faixa' ? 'Exame da faixa ' + m.faixa : m.nome)}</span><b class="num" style="text-align:right">${m.pct}%</b><span class="trilho"><b style="width:${m.pct}%"></b></span></div>`).join('')}</div>
+      <small>O diagnóstico e o simuladão medem o edital inteiro. O exame de faixa mede só o que você já estudou.</small></div>` : ''}
     ${modoDesk() ? '' : `<div class="cartao"><div class="linha"><span><b>${esc(S.d.eu.nome)}</b><br><small>${esc(S.d.mentoria.nome)}</small></span><button class="pilula" data-ac="sair">Sair</button></div></div>`}
   </div>`;
 }
 
-// ---------- Simulados (por enquanto, o diagnóstico)
+// ---------- Simulados: as três medidas do aluno (diagnóstico, exame de faixa e simuladão da turma)
 const barrasDiag = f => `<div class="barras">${f.disciplinas.map(d => `<div><span>${esc(d.nome)}</span><b class="num" style="text-align:right">${d.pct}%</b><span class="trilho"><b style="width:${d.pct}%"></b></span></div>`).join('')}</div>`;
-function telaSimulados() {
-  const s = S.sim, d = s && s.diagnostico;
-  if (!s) return '<div class="topo"><div><div class="rotulo">Simulados</div><h1>Seu ponto de partida</h1></div></div><p class="espera">Carregando…</p>';
-  return `<div class="topo"><div><div class="rotulo">Simulados</div><h1>Seu ponto de partida</h1></div></div>
-  <div class="col-a">${!d ? '<div class="cartao"><div class="linha"><h2>Diagnóstico</h2><span class="chip neutro">Em preparação</span></div><small>O diagnóstico desta mentoria ainda não foi publicado.</small></div>'
+const quandoTxt = iso => { const d = new Date(iso); return d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + ', às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+const relogioTxt = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+function cartaoDiag(d) {
+  return !d ? '<div class="cartao"><div class="linha"><h2>Diagnóstico</h2><span class="chip neutro">Em preparação</span></div><small>O diagnóstico desta mentoria ainda não foi publicado.</small></div>'
     : d.feito ? `<div class="cartao"><div class="linha"><h2>Diagnóstico</h2><span class="chip ok">Feito</span></div>
         <small>Seu ponto de partida por disciplina. Toda evolução é comparada com ele.</small>
         <div class="as-m"><div><b class="num">${d.resultado.pct}%</b><span>de acerto no diagnóstico</span></div><div><b class="num">${d.resultado.acertos} de ${d.resultado.itens}</b><span>questões certas</span></div></div>
         ${barrasDiag(d.resultado)}</div>`
     : `<div class="cartao luz"><div class="linha"><h2>Diagnóstico</h2><span class="chip">${d.em_andamento ? 'Em andamento' : 'A fazer'}</span></div>
         <p>${plural(d.itens, 'questão', 'questões')} do edital inteiro, no formato da prova. Ele mostra de onde você está saindo.</p>
-        <button class="botao" data-ac="diag">${d.em_andamento ? 'Continuar o diagnóstico' : 'Fazer o diagnóstico'}</button></div>`}</div>
-  <div class="col-b"><div class="cartao"><div class="linha"><h2>Exame de faixa e simuladão da turma</h2><span class="chip neutro">Em breve</span></div><small>Os próximos simulados entram aqui.</small></div></div>`;
+        <button class="botao" data-ac="diag">${d.em_andamento ? 'Continuar o diagnóstico' : 'Fazer o diagnóstico'}</button></div>`;
+}
+function cartaoExame(s) {
+  const x = s.exame;
+  if (!x) return `<div class="cartao luz">${faixa('preta', s.faixa.grau)}<h2>Você está na faixa preta</h2><small>Edital inteiro coberto e meta batida no simuladão da turma.</small></div>`;
+  const barra = `<div class="falta"><div class="linha"><span>Edital coberto</span><b class="num">${pc(x.cobertura)} de ${x.limiar}%</b></div><div class="trilho"><b style="width:${Math.min(100, x.cobertura / x.limiar * 100)}%"></b></div></div>`;
+  if (x.pelo_simuladao) return `<div class="cartao"><div class="linha"><h2>Faixa preta</h2><span class="chip ${x.estado === 'aberto' ? '' : 'neutro'}">${x.estado === 'aberto' ? 'No próximo simuladão' : 'Faltam ' + pc(x.falta)}</span></div>
+    <p>A faixa preta não tem exame. Ela sai no simuladão da turma, para quem cobriu o edital inteiro e bateu a meta de ${x.meta}% de acerto.</p>${barra}</div>`;
+  const chip = { fechado: ['neutro', s.travada ? 'Depois da metodologia' : 'Faltam ' + pc(x.falta)], em_preparacao: ['neutro', 'Em preparação'], aberto: ['ok', 'Liberado'], em_andamento: ['', 'Em andamento'], amanha: ['neutro', 'Nova tentativa amanhã'] }[x.estado];
+  const ult = x.ultima ? `<div class="linha"><small>Última tentativa: ${x.ultima.pct}% de acerto${x.ultima.passou ? '' : ', abaixo da meta'}.</small><button class="elo" data-ac="pv-res" data-v="${x.ultima.tentativa_id}">Ver o resultado</button></div>` : '';
+  return `<div class="cartao ${x.estado === 'aberto' || x.estado === 'em_andamento' ? 'luz' : ''}"><div class="linha"><h2>Exame da faixa ${x.faixa}</h2><span class="chip ${chip[0]}">${chip[1]}</span></div>
+    <p>Só do que você já estudou, misturando o recente com o antigo. Meta de ${x.meta}% de acerto.</p>
+    ${x.estado === 'fechado' ? barra : ''}
+    ${x.estado === 'em_preparacao' ? '<small>Você já cobriu a parte do edital que a faixa pede. As questões do seu exame estão em preparação.</small>' : ''}
+    ${x.estado === 'amanha' ? '<small>Uma nova tentativa abre amanhã, com outro sorteio de questões.</small>' : ''}
+    ${x.estado === 'aberto' ? `<div class="as-m"><div><b class="num">${x.itens}</b><span>itens no formato da banca</span></div><div><b class="num">${minOuHoras(x.min)}</b><span>de prova${x.pausa_min ? ', com uma pausa' : ''}</span></div></div><button class="botao" data-ac="pv-exame">Fazer o exame</button>` : ''}
+    ${x.estado === 'em_andamento' ? `<button class="botao" data-ac="pv-abre" data-v="${x.tentativa_id}">Continuar o exame</button><small>O relógio da prova continua correndo.</small>` : ''}
+    ${ult}</div>`;
+}
+function cartaoSimuladoes(s) {
+  const L = s.simuladoes;
+  if (!L.length) return `<div class="cartao"><div class="linha"><h2>Simuladão da turma</h2><span class="chip neutro">A marcar</span></div>
+    <p>Prova inteira, igual para todos, no tempo oficial e com uma pausa. O ranking sai no fim, com primeiro nome e inicial.</p><small>A equipe avisa quando a data for marcada.</small></div>`;
+  const chip = { marcado: ['neutro', 'Marcado'], aberto: ['ok', 'Aberto'], em_andamento: ['', 'Em andamento'], feito: ['ok', 'Feito'], encerrado: ['neutro', 'Encerrado'] };
+  return L.map(x => `<div class="cartao ${x.estado === 'aberto' || x.estado === 'em_andamento' ? 'luz' : ''}"><div class="linha"><h2>${esc(x.nome)}</h2><span class="chip ${chip[x.estado][0]}">${chip[x.estado][1]}</span></div>
+    ${x.estado === 'marcado' ? `<p>Abre ${quandoTxt(x.abre_em)}.</p>` : ''}
+    ${x.estado === 'aberto' ? `<p>Prova inteira, igual para todos, no tempo oficial${x.pausa_min ? ' e com uma pausa' : ''}. O ranking sai no fim, com primeiro nome e inicial.</p>` : ''}
+    ${x.estado === 'marcado' || x.estado === 'aberto' ? `<div class="as-m"><div><b class="num">${x.itens}</b><span>itens no formato da banca</span></div><div><b class="num">${minOuHoras(x.min)}</b><span>de prova</span></div></div>` : ''}
+    ${x.estado === 'aberto' ? `${x.fecha_em ? `<small>Fecha ${quandoTxt(x.fecha_em)}. Comece com tempo para terminar antes disso.</small>` : ''}
+      ${s.travada ? '<small>Você faz o simuladão depois de terminar a metodologia.</small>' : `<button class="botao" data-ac="pv-sim" data-v="${x.id},tela">Fazer na tela</button><button class="botao sec" data-ac="pv-sim" data-v="${x.id},papel">Imprimir e marcar aqui</button>`}` : ''}
+    ${x.estado === 'em_andamento' ? `<button class="botao" data-ac="pv-abre" data-v="${x.tentativa_id}">Continuar a prova</button><small>O relógio da prova continua correndo.</small>` : ''}
+    ${x.estado === 'feito' ? `<div class="as-m"><div><b class="num">${x.resultado.pct}%</b><span>de acerto na prova inteira</span></div>${s.formato.desconta ? `<div><b class="num">${x.resultado.liquida}</b><span>pontos líquidos, de ${x.itens}</span></div>` : ''}</div><button class="botao sec" data-ac="pv-res" data-v="${x.tentativa_id}">Ver o resultado e o ranking</button>` : ''}
+    ${x.estado === 'encerrado' ? '<small>Este simuladão já fechou e você não fez a prova.</small>' : ''}
+  </div>`).join('') + `<div class="cartao"><div class="linha"><small>${s.ranking_oculto ? 'Seu nome não aparece no ranking da turma.' : 'No ranking você aparece com o primeiro nome e a inicial.'}</small><button class="elo" data-ac="rk-nome" data-v="${s.ranking_oculto ? 0 : 1}">${s.ranking_oculto ? 'Mostrar meu nome' : 'Ocultar meu nome'}</button></div></div>`;
+}
+function telaSimulados() {
+  const s = S.sim, topo = '<div class="topo"><div><div class="rotulo">Simulados</div><h1>Prova na tela, com relógio</h1></div></div>';
+  if (!s) return topo + '<p class="espera">Carregando…</p>';
+  const hist = s.historico || [];
+  return `${topo}
+  <div class="col-a">${cartaoExame(s)}${cartaoSimuladoes(s)}</div>
+  <div class="col-b">${cartaoDiag(s.diagnostico)}
+    ${hist.length ? `<div class="cartao"><div class="linha"><h2>Seus exames de faixa</h2></div>${hist.map(h => `<div class="linha"><span>Faixa ${h.faixa} · <b class="num">${h.pct}%</b> <span class="chip ${h.passou ? 'ok' : 'neutro'}">${h.passou ? 'Passou' : 'Abaixo da meta'}</span></span><button class="elo" data-ac="pv-res" data-v="${h.tentativa_id}">Ver</button></div>`).join('')}</div>` : ''}
+  </div>`;
+}
+
+// ---------- A prova com relógio (exame de faixa e simuladão): na tela, item a item, ou no papel, com cartão-resposta
+const PV = { tique: null, fim: 0, pausaFim: 0, emPausa: false, fila: Promise.resolve(), pend: false, entregando: false };
+const pvTelaDe = p => p.pausa.em_pausa ? 'pausa' : p.modo === 'papel' ? 'cartao' : 'prova';
+const pvOpcoes = q => q.tipo === 'certo_errado' ? ['C', 'E'] : (q.alternativas || []).map(o => o.letra);
+function pvRelogio(p) { PV.emPausa = p.pausa.em_pausa; PV.fim = Date.now() + p.restante_seg * 1000; PV.pausaFim = Date.now() + p.pausa.restante_seg * 1000; }
+function pvLiga() { clearInterval(PV.tique); PV.tique = setInterval(pvTique, 1000); pvTique(); }
+function pvPara() { clearInterval(PV.tique); PV.tique = null; }
+function pvTique() {
+  const a = S.ass;
+  if (!a || a.modo !== 'prova' || !a.pv || !['prova', 'cartao', 'pausa'].includes(a.tela)) { pvPara(); return; }
+  const r = el('pv-relogio');
+  if (PV.emPausa) {
+    const fp = (PV.pausaFim - Date.now()) / 1000;
+    if (fp <= 0) { PV.emPausa = false; pvVolta(); return; }
+    if (r) r.textContent = 'Pausa · ' + relogioTxt(fp);
+    return;
+  }
+  const s = (PV.fim - Date.now()) / 1000;
+  if (r) { r.textContent = relogioTxt(s); r.classList.toggle('fim', s < 300); }
+  if (s <= 0) pvEntrega(true);
+}
+// Redesenha a prova sem perder a posição da rolagem.
+function pvRender() {
+  const c = document.querySelector('.estudo .corpo'), y = c ? c.scrollTop : 0;
+  render();
+  const n = document.querySelector('.estudo .corpo'); if (n) n.scrollTop = y;
+  pvTique();
+}
+function pvIntro(a) {
+  const x = a.intro, fmt = S.sim && S.sim.formato;
+  return `<div class="cartao luz"><h2>${esc(x.nome)}</h2>
+    <p>${x.tipo === 'exame' ? `Só entram assuntos que você já concluiu. Com ${x.meta}% de acerto ou mais, você recebe a faixa ${x.faixa}.` : 'Prova inteira, igual para todos. O resultado sai separado entre o que você já estudou e o que ainda não viu, e entra no ranking da turma.'}</p>
+    <div class="as-m"><div><b class="num">${x.itens}</b><span>itens no formato da banca</span></div><div><b class="num">${minOuHoras(x.min)}</b><span>de prova</span></div></div>
+    <small>O relógio começa quando você toca em começar e não para se você sair do aplicativo. ${x.pausa_min ? `Você tem uma pausa de até ${x.pausa_min} minutos. ` : ''}${fmt && fmt.desconta ? 'Como na prova, item errado desconta um certo: na dúvida, deixe em branco. ' : ''}O gabarito só aparece no fim.</small>
+    ${x.modo === 'papel' ? '<small>No modo papel você imprime a prova, resolve à mão e marca as respostas no cartão-resposta da tela.</small>' : ''}
+    <button class="botao" data-ac="pv-comeca" ${S.ocupado ? 'disabled' : ''}>Começar a prova</button></div>`;
+}
+const pvMapa = a => `<div class="pv-mapa" role="group" aria-label="Itens da prova">${a.pv.itens.map((x, k) => `<button data-ac="pv-vai" data-v="${k}" class="${x.resposta ? 'm' : ''} ${k === a.i ? 'a' : ''}" aria-label="Item ${k + 1}${x.resposta ? ', marcado' : ', em branco'}">${k + 1}</button>`).join('')}</div>`;
+function pvRodape(a) {
+  const p = a.pv;
+  return `<div class="pv-fim">${p.pausa.disponivel ? `<button class="botao sec" data-ac="pv-pausa" ${S.ocupado ? 'disabled' : ''}>Pausar · até ${p.pausa.max_min} min</button>` : ''}<button class="botao" data-ac="pv-entrega">Entregar a prova</button></div>`;
+}
+function pvItem(a) {
+  const L = a.pv.itens, q = L[a.i], ce = q.tipo === 'certo_errado', marc = L.filter(x => x.resposta).length, sel = v => q.resposta === v ? 'sel-n' : '';
+  return `<div class="linha"><small>Item ${a.i + 1} de ${L.length} · ${esc(q.disciplina)}</small><small class="num fixo">${marc} de ${L.length} marcados</small></div>
+    <div class="trilho"><b style="width:${marc / L.length * 100}%"></b></div>
+    ${q.apoio ? `<div class="apoio">${esc(q.apoio)}</div>` : ''}
+    <p class="enun">${esc(q.enunciado)}</p>
+    ${ce ? `<div class="dois">${[['C', 'Certo'], ['E', 'Errado']].map(o => `<button data-ac="pv-marca" data-v="${o[0]}" class="${sel(o[0])}" aria-pressed="${q.resposta === o[0]}">${o[1]}</button>`).join('')}</div>`
+      : `<div class="alts">${q.alternativas.map(o => `<button data-ac="pv-marca" data-v="${o.letra}" class="${sel(o.letra)}" aria-pressed="${q.resposta === o.letra}"><b>${o.letra}</b><span>${esc(o.texto)}</span></button>`).join('')}</div>`}
+    <small>${q.resposta ? 'Toque de novo na resposta para deixar o item em branco.' : 'Sem marcação, o item fica em branco.'}</small>
+    <div class="pv-nav"><button class="botao sec" data-ac="pv-vai" data-v="${a.i - 1}" ${a.i ? '' : 'disabled'}>Anterior</button><button class="botao sec" data-ac="pv-vai" data-v="${a.i + 1}" ${a.i < L.length - 1 ? '' : 'disabled'}>Próximo</button></div>
+    <div class="so-cel"><button class="elo" data-ac="pv-todos" style="align-self:flex-start">${a.mapa ? 'Esconder os itens' : 'Ver todos os itens'}</button>${a.mapa ? pvMapa(a) : ''}</div>
+    ${pvRodape(a)}`;
+}
+function pvCartao(a) {
+  const L = a.pv.itens, marc = L.filter(x => x.resposta).length;
+  return `<div class="cartao"><div class="linha"><h2>Cartão-resposta</h2><small class="num" id="pv-conta">${marc} de ${L.length} marcados</small></div>
+      <small>Imprima a prova, resolva no papel e marque aqui. Item sem marcação fica em branco. Toque de novo para desmarcar.</small>
+      <button class="botao sec" data-ac="pv-imprime">Imprimir a prova</button></div>
+    <div class="pv-cr">${L.map((q, k) => `<div><b class="num">${k + 1}</b>${pvOpcoes(q).map(o => `<button data-ac="pv-cr" data-v="${k},${o}" class="${q.resposta === o ? 'sel' : ''}" aria-pressed="${q.resposta === o}">${o}</button>`).join('')}</div>`).join('')}</div>
+    ${pvRodape(a)}`;
+}
+const pvPausaTela = a => `<div class="feito-g"><span class="chip">Prova em pausa</span><h1>O relógio da prova está parado</h1>
+    <p class="suave">As questões ficam escondidas durante a pausa. Ela dura até ${a.pv.pausa.max_min} minutos: quando acabar, o relógio volta a correr sozinho.</p></div>
+  <button class="botao" data-ac="pv-volta" ${S.ocupado ? 'disabled' : ''}>Voltar para a prova</button>`;
+function pvConfirma(a) {
+  const L = a.pv.itens, branco = L.filter(x => !x.resposta).length;
+  return `<div class="veu" data-ac="pv-nao"><div class="folha" data-ac="segura" role="dialog" aria-label="Entregar a prova">
+    <header><div><h2>Entregar a prova?</h2><small>${branco ? plural(branco, 'item fica', 'itens ficam') + ' em branco.' : 'Todos os itens estão marcados.'} Depois de entregar não dá para mudar.</small></div><button class="elo" data-ac="pv-nao">Fechar</button></header>
+    <div class="miolo-f" style="padding:0 18px 18px;display:flex;flex-direction:column;gap:8px"><button class="botao" data-ac="pv-entrega-ok">Entregar agora</button><button class="botao sec" data-ac="pv-nao">Voltar para a prova</button></div></div></div>`;
+}
+function pvGabarito(a) {
+  const r = a.res;
+  if (!r.gabarito) return r.gabarito_em ? `<div class="cartao"><div class="linha"><h2>Gabarito comentado</h2><span class="chip neutro">Depois que fechar</span></div><small>Sai quando o simuladão fechar, ${quandoTxt(r.gabarito_em)}, para a prova continuar igual para todos.</small></div>` : '';
+  const erros = r.gabarito.filter(x => !x.acertou), lista = a.todos ? r.gabarito : erros;
+  const txt = (x, v) => x.tipo === 'certo_errado' ? (v === 'C' ? 'certo' : 'errado') : 'a letra ' + v;
+  return `<div class="cartao"><div class="linha"><h2>Gabarito comentado</h2><button class="elo" data-ac="pv-gab">${a.todos ? 'Só o que não acertei' : 'Ver todos os itens'}</button></div>
+    ${lista.length ? '' : '<small>Você acertou todos os itens.</small>'}
+    ${lista.map(x => `<div class="gab ${x.acertou ? 'c' : x.resposta === '-' ? '' : 'e'}"><div class="linha"><b>Item ${x.ordem} · ${esc(x.disciplina)}</b><span class="chip ${x.acertou ? 'ok' : 'neutro'}">${x.acertou ? 'Certa' : x.resposta === '-' ? 'Em branco' : 'Errada'}</span></div>
+      <small>${esc(x.assunto)}</small>${x.apoio ? `<div class="apoio">${esc(x.apoio)}</div>` : ''}<p>${esc(x.enunciado)}</p>
+      ${x.alternativas ? `<small>${x.alternativas.map(o => `<b>${o.letra})</b> ${esc(o.texto)}`).join('<br>')}</small>` : ''}
+      <small><b>Gabarito: ${txt(x, x.gabarito)}.</b> ${x.resposta === '-' ? 'Você deixou em branco.' : 'Você marcou ' + txt(x, x.resposta) + '.'} ${esc(x.comentario || '')}</small></div>`).join('')}</div>`;
+}
+function pvFim(a) {
+  const r = a.res, ex = r.tipo === 'exame_faixa';
+  const cab = r.faixa_nova ? `<div class="feito-g"><div class="pv-faixa">${faixa(r.faixa_nova, 0, 'g')}</div><span class="chip ok">Faixa ${r.faixa_nova}</span><h1>${r.pct}% de acerto</h1>
+      <p class="suave">Você bateu a meta de ${r.meta}% e chegou à faixa ${r.faixa_nova}. A faixa nunca é perdida.</p></div>`
+    : `<div class="feito-g"><i></i><span class="chip ${r.passou ? 'ok' : 'neutro'}">${r.passou ? 'Meta batida' : 'Abaixo da meta'}</span><h1>${r.pct}% de acerto</h1>
+      <p class="suave">${r.passou ? `Você bateu a meta de ${r.meta}% de acerto.` : `A meta é ${r.meta}% de acerto. Os assuntos já estudados em que você foi pior voltam para a sua revisão de amanhã.${ex ? ' Uma nova tentativa abre amanhã, com outro sorteio de questões.' : ''}`}</p></div>`;
+  const e = r.estudado, rk = r.ranking;
+  return `${cab}
+    <div class="medidores"><div><b class="num">${r.acertos}</b><span>${r.acertos === 1 ? 'certa' : 'certas'}</span></div><div><b class="num">${r.erros}</b><span>${r.erros === 1 ? 'errada' : 'erradas'}</span></div><div><b class="num">${r.em_branco}</b><span>em branco</span></div></div>
+    ${r.liquida !== null ? `<div class="cartao"><div class="linha"><span>Nota líquida, como na prova</span><b class="num">${r.liquida} de ${r.itens}</b></div><small>Na banca, cada item errado desconta um certo. A meta olha o acerto: ${r.acertos} de ${r.itens}.</small></div>` : ''}
+    ${e ? `<div class="cartao"><div class="linha"><h2>O que você já estudou e o que ainda não viu</h2></div><div class="as-m"><div><b class="num">${e.ja.itens ? e.ja.pct + '%' : 'sem itens'}</b><span>de acerto no que você já estudou${e.ja.itens ? ` (${plural(e.ja.itens, 'item', 'itens')})` : ''}</span></div><div><b class="num">${e.nao.itens ? e.nao.pct + '%' : 'sem itens'}</b><span>no que você ainda não viu${e.nao.itens ? ` (${plural(e.nao.itens, 'item', 'itens')})` : ''}</span></div></div><small>A parte que você ainda não viu é esperada mais baixa. O que mede o seu estudo é a primeira.</small></div>` : ''}
+    ${rk ? `<div class="cartao"><div class="linha"><h2>Ranking da turma</h2><span class="chip ${rk.final ? 'ok' : 'neutro'}">${rk.final ? 'Final' : 'Parcial'}</span></div>
+      <p>Você está em <b>${rk.posicao}º</b> de ${rk.de}.</p>
+      <div class="rk">${rk.lista.map(x => `<div class="${x.eu ? 'eu' : ''}"><b class="num">${x.pos}º</b><span>${esc(x.nome)}${x.eu ? ' (você)' : ''}</span><b class="num">${x.liquida !== null ? x.liquida + ' pts' : x.pct + '%'}</b></div>`).join('')}</div>
+      ${rk.final ? '' : '<small>O ranking fecha junto com a prova.</small>'}</div>` : ''}
+    <div class="cartao"><div class="linha"><h2>Por disciplina</h2></div>${barrasDiag(r)}</div>
+    ${pvGabarito(a)}
+    <button class="botao" data-ac="as-fecha">Voltar</button>`;
+}
+function pvTela(a) {
+  if (a.erro) return `<p class="erro-f">${esc(a.erro)}</p>`;
+  return a.tela === 'intro' ? pvIntro(a) : a.tela === 'prova' ? pvItem(a) : a.tela === 'cartao' ? pvCartao(a) : a.tela === 'pausa' ? pvPausaTela(a) : a.tela === 'fim' ? pvFim(a)
+    : `<p class="espera">${a.tela === 'entregando' ? 'Entregando a prova…' : 'Abrindo a prova…'}</p>`;
+}
+function telaProva(a, anima) {
+  const aberta = ['prova', 'cartao', 'pausa'].includes(a.tela), x = a.pv || a.res || a.intro || {};
+  const rot = x.tipo === 'simuladao' ? 'Simuladão da turma' : 'Exame de faixa';
+  return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← ${aberta ? 'Sair (o relógio continua)' : 'Voltar'}</button>
+      <div class="linha"><div><small style="color:var(--luz);font-weight:700">${rot}</small><h2 style="margin-top:4px">${esc(x.nome || '')}</h2></div>${aberta ? '<b class="pv-relogio num" id="pv-relogio" role="timer"></b>' : ''}</div></header>
+    <div class="miolo"><div class="corpo">${pvTela(a)}</div><aside class="ao-lado">${a.tela === 'prova' ? `<h2>Itens da prova</h2><small>Em azul, os que você já marcou.</small>${pvMapa(a)}` : ''}</aside></div>
+    ${a.confirma ? pvConfirma(a) : ''}</div>`;
+}
+
+// ---------- Prova: ações
+function pvAbreTela() { vidFecha(); pvPara(); return S.ass = { modo: 'prova', tela: 'abre', intro: null, pv: null, res: null, i: 0, mapa: false, confirma: false, todos: false, erro: '', anima: true }; }
+async function pvExame() {
+  const a = pvAbreTela(); render();
+  try {
+    if (!S.sim) S.sim = await api('simulados');
+    const x = S.sim.exame;
+    if (!x || x.pelo_simuladao || x.estado !== 'aberto') { if (x && x.estado === 'em_andamento') return pvAbre(x.tentativa_id); throw new Error('O exame de faixa não está aberto agora.'); }
+    a.intro = { tipo: 'exame', nome: 'Exame da faixa ' + x.faixa, faixa: x.faixa, itens: x.itens, min: x.min, pausa_min: x.pausa_min, meta: x.meta }; a.tela = 'intro';
+  } catch (e) { a.erro = e.message; }
+  if (S.ass === a) render();
+}
+function pvSim(v) {
+  const [id, modo] = v.split(','), x = S.sim && S.sim.simuladoes.find(z => z.id === id);
+  if (!x) return;
+  const a = pvAbreTela();
+  a.intro = { tipo: 'simuladao', id, modo, nome: x.nome, itens: x.itens, min: x.min, pausa_min: x.pausa_min, meta: x.meta }; a.tela = 'intro'; render();
+}
+async function pvComeca() {
+  const a = S.ass, x = a.intro;
+  if (S.ocupado) return;
+  S.ocupado = true; render();
+  try {
+    const r = await api(x.tipo === 'exame' ? 'exame-iniciar' : 'simulado-iniciar', x.tipo === 'exame' ? {} : { simulado_id: x.id, modo: x.modo });
+    S.ocupado = false; await pvCarrega(a, r.tentativa_id); return;
+  } catch (e) { torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass === a) render();
+}
+async function pvCarrega(a, tid) {
+  try {
+    const r = await api('prova', { tentativa_id: tid });
+    if (r.concluida) { a.res = (await api('prova-resultado', { tentativa_id: tid })).resultado; a.tela = 'fim'; }
+    else {
+      a.pv = r.prova; a.i = Math.max(0, r.prova.itens.findIndex(x => !x.resposta)); a.tela = pvTelaDe(r.prova);
+      PV.fila = Promise.resolve(); PV.pend = false; PV.entregando = false; pvRelogio(r.prova);
+    }
+  } catch (e) { a.erro = e.message; }
+  if (S.ass !== a) return;
+  render();
+  if (a.pv && a.tela !== 'fim') pvLiga();
+}
+async function pvAbre(tid) { const a = pvAbreTela(); render(); await pvCarrega(a, tid); }
+async function pvResultado(tid) {
+  const a = pvAbreTela(); render();
+  try { a.res = (await api('prova-resultado', { tentativa_id: tid })).resultado; a.tela = 'fim'; } catch (e) { a.erro = e.message; }
+  if (S.ass === a) render();
+}
+// Cada marcação vai para o servidor na hora, em fila, para nada se perder se o aluno fechar o aplicativo.
+function pvEnvia(rs) {
+  const a = S.ass, tid = a.pv.tentativa_id;
+  PV.fila = PV.fila.then(() => api('prova-marcar', { tentativa_id: tid, respostas: rs }))
+    .then(r => { if (r.encerrada && S.ass === a) pvEntrega(true); })
+    .catch(() => { PV.pend = true; torrada('Não consegui salvar a última marcação. Ela vai junto quando você entregar a prova.'); });
+}
+function pvMarca(v) {
+  const a = S.ass, q = a.pv.itens[a.i];
+  q.resposta = q.resposta === v ? null : v;
+  pvEnvia([{ id: q.id, r: q.resposta }]); pvRender();
+}
+function pvMarcaCartao(v) {
+  const [k, o] = v.split(','), a = S.ass, q = a.pv.itens[+k];
+  q.resposta = q.resposta === o ? null : o;
+  pvEnvia([{ id: q.id, r: q.resposta }]);
+  // Só a linha muda na tela, para o cartão não voltar ao topo a cada toque.
+  document.querySelectorAll(`[data-ac="pv-cr"][data-v^="${k},"]`).forEach(b => { const s = b.dataset.v === k + ',' + q.resposta; b.classList.toggle('sel', s); b.setAttribute('aria-pressed', s); });
+  const c = el('pv-conta'); if (c) c.textContent = a.pv.itens.filter(x => x.resposta).length + ' de ' + a.pv.itens.length + ' marcados';
+}
+function pvVai(k) { const a = S.ass; a.i = Math.max(0, Math.min(a.pv.itens.length - 1, +k)); render(); pvTique(); }
+async function pvPausa() {
+  const a = S.ass;
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try {
+    await PV.fila;
+    const r = await api('prova-pausa', { tentativa_id: a.pv.tentativa_id });
+    if (r.encerrada) { S.ocupado = false; return pvEntrega(true); }
+    a.pv.restante_seg = r.restante_seg; a.pv.pausa = r.pausa; a.tela = pvTelaDe(a.pv); pvRelogio(a.pv);
+  } catch (e) { torrada(e.message); }
+  S.ocupado = false;
+  if (S.ass === a) pvRender();
+}
+async function pvVolta() {
+  const a = S.ass;
+  if (!a || !a.pv || S.ocupado) return;
+  S.ocupado = true;
+  try {
+    const r = await api('prova-pausa', { tentativa_id: a.pv.tentativa_id, voltar: true });
+    if (r.encerrada) { S.ocupado = false; return pvEntrega(true); }
+    a.pv.restante_seg = r.restante_seg; a.pv.pausa = r.pausa; a.tela = pvTelaDe(a.pv); pvRelogio(a.pv);
+  } catch (e) { torrada(e.message); PV.emPausa = false; }
+  S.ocupado = false;
+  if (S.ass === a) pvRender();
+}
+async function pvEntrega(tempoAcabou) {
+  const a = S.ass;
+  if (!a || !a.pv || PV.entregando) return;
+  PV.entregando = true; pvPara();
+  const volta = pvTelaDe(a.pv), tid = a.pv.tentativa_id;
+  a.confirma = false; a.tela = 'entregando'; render();
+  try {
+    await PV.fila;
+    if (PV.pend && !tempoAcabou) { try { await api('prova-marcar', { tentativa_id: tid, respostas: a.pv.itens.map(x => ({ id: x.id, r: x.resposta || null })) }); } catch (e) { /* a entrega segue com o que o servidor já tem */ } }
+    a.res = (await api('prova-entregar', { tentativa_id: tid })).resultado; a.tela = 'fim';
+    if (tempoAcabou) torrada('O tempo da prova acabou. Ela foi entregue com o que estava marcado.');
+    S.sim = null; atualizaFundo();
+  } catch (e) { torrada(e.message); a.tela = volta; }
+  PV.entregando = false;
+  if (S.ass !== a) return;
+  render();
+  if (a.tela !== 'fim') pvLiga();
+}
+// A prova para imprimir: só o enunciado, numerado, com espaço para marcar. As respostas vão no cartão da tela.
+function pvImprime() {
+  const p = S.ass.pv;
+  let d = el('impressao');
+  if (!d) { d = document.createElement('div'); d.id = 'impressao'; document.body.appendChild(d); }
+  let disc = '';
+  d.innerHTML = `<h1>${esc(p.nome)}</h1><p>${p.itens.length} itens · ${minOuHoras(p.duracao_min)} de prova · ${esc(S.d.mentoria.nome)}. Marque as respostas no cartão-resposta do aplicativo.</p>` + p.itens.map((q, k) => {
+    const cab = q.disciplina !== disc ? `<h2>${esc(q.disciplina)}</h2>` : ''; disc = q.disciplina;
+    return `${cab}<div class="it">${q.apoio ? `<p class="ap">${esc(q.apoio)}</p>` : ''}<p><b>${k + 1}.</b> ${esc(q.enunciado)}</p>${q.tipo === 'certo_errado' ? '<p class="op">( ) Certo &nbsp;&nbsp; ( ) Errado</p>' : `<p class="op">${q.alternativas.map(o => `( ) <b>${o.letra})</b> ${esc(o.texto)}`).join('<br>')}</p>`}</div>`;
+  }).join('');
+  window.print();
+}
+async function nomeNoRanking(v) {
+  try { const r = await api('ranking-nome', { ocultar: v === '1' }); if (S.sim) S.sim.ranking_oculto = r.ranking_oculto; torrada(r.ranking_oculto ? 'Seu nome não aparece mais no ranking.' : 'Seu nome volta a aparecer no ranking.'); }
+  catch (e) { torrada(e.message); }
+  S.manter = true; render();
 }
 
 // ---------- Metodologia: os três passos, em vídeo, antes da matéria
@@ -670,6 +970,7 @@ function asCartoes(a) {
 function telaAss() {
   const a = S.ass;
   const anima = a.anima ? '' : ' parada'; a.anima = false;
+  if (a.modo === 'prova') return telaProva(a, anima);
   if (a.modo === 'mistas') return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button>
       <div><small style="color:var(--luz);font-weight:700">Vários assuntos</small><h2 style="margin-top:4px">Questões misturadas</h2></div></header>
     <div class="miolo"><div class="corpo">${a.tela === 'lfim' ? asLoteFim(a) : asItens(a)}</div><aside class="ao-lado">${asMedidores()}</aside></div></div>`;
@@ -1062,7 +1363,25 @@ const ACOES = {
   'it-prox': proximoItem,
   'ct-vira': () => { const c = S.ass && S.ass.cart; if (c && !c.virado) { c.virado = true; render(); } },
   'ct-nota': avaliaCartao,
-  'as-fecha': () => { vidFecha(); S.ass = null; abreAba(S.aba); },
+  'as-fecha': () => { vidFecha(); pvPara(); S.ass = null; abreAba(S.aba); },
+  'pv-exame': pvExame,
+  'pv-hoje': () => { const x = S.d.provas && S.d.provas.exame; if (x && x.estado === 'em_andamento') pvAbre(x.tentativa_id); else pvExame(); },
+  'pv-sim': pvSim,
+  'pv-comeca': pvComeca,
+  'pv-abre': pvAbre,
+  'pv-res': pvResultado,
+  'pv-marca': pvMarca,
+  'pv-cr': pvMarcaCartao,
+  'pv-vai': pvVai,
+  'pv-todos': () => { S.ass.mapa = !S.ass.mapa; pvRender(); },
+  'pv-pausa': pvPausa,
+  'pv-volta': pvVolta,
+  'pv-entrega': () => { S.ass.confirma = true; pvRender(); },
+  'pv-nao': () => { S.ass.confirma = false; pvRender(); },
+  'pv-entrega-ok': () => pvEntrega(false),
+  'pv-gab': () => { S.ass.todos = !S.ass.todos; pvRender(); },
+  'pv-imprime': pvImprime,
+  'rk-nome': nomeNoRanking,
   calmodo: v => { S.calModo = v; S.manter = true; render(); },
   'vai-mes': () => { S.sub = 'cal'; S.calModo = 'mes'; S.rot = null; render(); carregaSub(); },
   'cal-pausa': pausaDia,
@@ -1104,4 +1423,6 @@ document.addEventListener('submit', e => {
 let larguraDesk = modoDesk();
 window.addEventListener('resize', () => { if (modoDesk() !== larguraDesk) { larguraDesk = modoDesk(); if (S.tela === 'app') { S.manter = true; render(); } } });
 window.addEventListener('pagehide', () => vidFecha());
+// Com a tela apagada o navegador atrasa o relógio da prova: ao voltar, ele é acertado na hora.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && PV.tique) pvTique(); });
 inicio();
