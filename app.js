@@ -80,7 +80,7 @@ const ICO = {
   comunidade: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3.2 3.2 0 0 1 0 5.6M18 14.5c2 .8 3 2.9 3 5.5"/>',
   evolucao: '<path d="M3 17l5-5 4 3 8-9M15 6h5v5"/>',
 };
-const ABAS = [['hoje', 'Hoje', true], ['plano', 'Plano', true], ['simulados', 'Simulados', true], ['comunidade', 'Comunidade', false], ['evolucao', 'Evolução', true]];
+const ABAS = [['hoje', 'Hoje', true], ['plano', 'Plano', true], ['simulados', 'Simulados', true], ['comunidade', 'Comunidade', true], ['evolucao', 'Evolução', true]];
 // A Comunidade ainda não existe.
 const abaLigada = a => a[2];
 const el = id => document.getElementById(id);
@@ -1049,7 +1049,7 @@ function render() {
   if (S.tela === 'termo') { f.className = 'fone cel'; f.innerHTML = telaTermo(); return; }
   if (S.tela === 'boas') { f.className = 'fone cel'; f.innerHTML = telaBoas(); return; }
   if (S.tela === 'rotina0') { f.className = 'fone cel'; f.innerHTML = telaPrimeiroAcesso(); return; }
-  const desk = modoDesk(), d = S.d, telas = { hoje: telaHoje, plano: telaPlano, simulados: telaSimulados, evolucao: telaEvolucao };
+  const desk = modoDesk(), d = S.d, telas = { hoje: telaHoje, plano: telaPlano, simulados: telaSimulados, evolucao: telaEvolucao, comunidade: typeof telaComunidade === 'function' ? telaComunidade : telaHoje };
   const rolagem = document.querySelector('.tela') ? document.querySelector('.tela').scrollTop : 0;
   const rolaEstudo = document.querySelector('.estudo .corpo') ? document.querySelector('.estudo .corpo').scrollTop : 0;
   const botoes = ABAS.map(a => `<button data-ac="aba" data-v="${a[0]}" ${S.aba === a[0] ? 'aria-current="page"' : ''} ${abaLigada(a) ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[a[0]]}</svg>${a[1]}${abaLigada(a) ? '' : '<small>em breve</small>'}</button>`).join('');
@@ -1068,11 +1068,12 @@ function render() {
     <div class="area">
       <main class="tela">${telas[S.aba]()}</main>
       ${desk ? '' : `<nav class="abas" aria-label="Abas">${botoes}</nav>`}
-      ${S.ass ? telaAss() : ''}${S.replan ? folhaReplan() : ''}${S.rxAb && S.rx ? folhaRaioX() : ''}${typeof anneHtml === 'function' ? anneHtml() : ''}
+      ${S.ass ? telaAss() : ''}${S.replan ? folhaReplan() : ''}${S.rxAb && S.rx ? folhaRaioX() : ''}${typeof comHtml === 'function' ? comHtml() : ''}${typeof anneHtml === 'function' ? anneHtml() : ''}
     </div>`;
   if (S.manter) { document.querySelector('.tela').scrollTop = rolagem; const c = document.querySelector('.estudo .corpo'); if (c) c.scrollTop = rolaEstudo; }
   S.manter = false;
   if (typeof annePos === 'function') annePos();
+  if (typeof comPos === 'function') comPos();
 }
 
 // ---------- Carga dos dados
@@ -1103,6 +1104,7 @@ async function abreAba(a) {
     if (a === 'plano') { S.plano = await api('plano'); if (S.sub === 'cal') S.cal = await api('calendario'); if (S.sub === 'raiox') S.rx = await api('raiox'); }
     else if (a === 'evolucao') S.evo = await api('evolucao');
     else if (a === 'simulados') S.sim = await api('simulados');
+    else if (a === 'comunidade' && typeof comCarrega === 'function') await comCarrega();
   } catch (e) { torrada(e.message); return; }
   if (S.aba === a && !S.ass) { S.manter = true; render(); }
 }
@@ -1111,7 +1113,7 @@ function inicio() {
   if (!SESSAO) { S.tela = 'login'; render(); return; }
   S.tela = 'carrega'; S.erro = ''; render();
   const h = location.hash.slice(1);
-  if (['plano', 'evolucao', 'simulados'].includes(h)) S.aba = h;
+  if (['plano', 'evolucao', 'simulados', 'comunidade'].includes(h)) S.aba = h;
   carregaInicio().then(() => { if (S.tela !== 'app') return; if (!abaLigada(ABAS.find(a => a[0] === S.aba))) S.aba = 'hoje'; if (S.aba !== 'hoje') abreAba(S.aba); });
 }
 
