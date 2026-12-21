@@ -53,16 +53,37 @@ async function tokenValido() {
   await renovando;
   return SESSAO ? SESSAO.a : '';
 }
+// Este aparelho: um código guardado no navegador e um nome simples, para o aluno reconhecer na lista.
+function aparelhoCab() {
+  let id = null;
+  try { id = localStorage.getItem('aluno-aparelho'); if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')); localStorage.setItem('aluno-aparelho', id); } } catch (e) { return {}; }
+  const u = navigator.userAgent || '';
+  const so = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : 'Aparelho';
+  const nav = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /Firefox|FxiOS/.test(u) ? 'Firefox' : /Chrome|CriOS/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : 'navegador';
+  const instalado = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  return { 'x-aparelho': id, 'x-aparelho-nome': encodeURIComponent(so + ' · ' + (instalado ? 'aplicativo instalado' : nav)) };
+}
+function telaAparelhos() {
+  const a = S.apar || { limite: 2, lista: [], trocas_restantes: 0 };
+  return `<div class="porta">${marca}<section class="cartao"><h2>Você já usa a mentoria em ${a.limite} aparelhos</h2>
+    <p>Cada aluno usa a mentoria em até ${a.limite} aparelhos. O navegador e o aplicativo instalado no mesmo celular contam como dois.</p>
+    ${a.trocas_restantes > 0 ? '<p><b>Para usar este aparelho, escolha qual dos outros sai.</b></p>' : '<p><b>Você já trocou de aparelho duas vezes nos últimos 30 dias.</b> Peça ao atendimento para liberar.</p>'}
+    <div class="opcoes">${a.lista.map(x => `<button class="opcao" data-ac="apar-troca" data-v="${x.id}" ${a.trocas_restantes > 0 && !S.aparOcupado ? '' : 'disabled'}><b>${esc(x.nome)}</b><small>último uso em ${esc(new Date(x.ultimo_acesso).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }))}${a.trocas_restantes > 0 ? ' · tirar este e usar o aparelho de agora' : ''}</small></button>`).join('')}</div>
+    <small>${a.trocas_restantes > 0 ? (a.trocas_restantes === 1 ? 'Você ainda pode trocar 1 vez' : 'Você ainda pode trocar ' + a.trocas_restantes + ' vezes') + ' nos próximos 30 dias. Aparelho sem uso há 30 dias sai da conta sozinho.' : 'Aparelho sem uso há 30 dias sai da conta sozinho.'}</small>
+    <button class="botao sec" data-ac="sair">Sair</button></section></div>`;
+}
 async function api(acao, dados) {
   const t = await tokenValido();
   if (!t) { S.tela = 'login'; render(); throw new Error('Entre de novo no aplicativo.'); }
   let r, j = null;
   try {
-    r = await fetch(BASE_FUNCAO, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + t },
+    r = await fetch(BASE_FUNCAO, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json', authorization: 'Bearer ' + t }, aparelhoCab()),
       body: JSON.stringify(Object.assign({ acao, mentoria: CONFIG.mentoria }, dados || {})) });
     j = await r.json();
   } catch (e) { throw new Error('Não consegui falar com o servidor. Confira a internet e tente de novo.'); }
   if (r.status === 401) { guardaSessao(null); S.tela = 'login'; render(); throw new Error('Sua entrada venceu. Entre de novo.'); }
+  // Limite de aparelhos: o servidor manda a lista, e o aluno escolhe qual sai.
+  if (r.status === 423 && j && j.aparelhos) { S.apar = j.aparelhos; S.tela = 'aparelhos'; render(); throw new Error(j.erro); }
   if (!r.ok || !j || j.erro) throw new Error((j && j.erro) || 'O servidor não respondeu como esperado. Tente de novo.');
   return j;
 }
@@ -1044,6 +1065,7 @@ window.addEventListener('message', ev => {
 function render() {
   const f = el('fone');
   if (S.tela === 'login') { f.className = 'fone cel'; f.innerHTML = telaLogin(); return; }
+  if (S.tela === 'aparelhos') { f.className = 'fone cel'; f.innerHTML = telaAparelhos(); return; }
   if (S.tela === 'convite') { f.className = 'fone cel'; f.innerHTML = telaConvite(); return; }
   if (S.tela === 'carrega') { f.className = 'fone cel'; f.innerHTML = `<div class="porta">${marca}${S.erro ? `<section class="cartao"><h2>Não deu para abrir</h2><p>${esc(S.erro)}</p><button class="botao" data-ac="recarregar">Tentar de novo</button><button class="botao sec" data-ac="sair">Sair</button></section>` : '<p class="espera">Abrindo…</p>'}</div>`; return; }
   if (S.tela === 'termo') { f.className = 'fone cel'; f.innerHTML = telaTermo(); return; }
@@ -1081,7 +1103,7 @@ function render() {
 const telaDe = d => d.entrada.termo ? 'termo' : d.entrada.boas_vindas ? 'boas' : d.rotina ? 'app' : 'rotina0';
 async function carregaInicio() {
   try { S.d = await api('inicio'); S.erro = ''; S.tela = telaDe(S.d); }
-  catch (e) { if (S.tela === 'login') return; S.erro = e.message; S.tela = 'carrega'; }
+  catch (e) { if (S.tela === 'login' || S.tela === 'aparelhos') return; S.erro = e.message; S.tela = 'carrega'; }
   render();
 }
 // Busca o início de novo. Se um termo novo foi publicado no meio do uso, o app volta para ele.
@@ -1419,6 +1441,11 @@ const ACOES = {
   'dg-sel': marcaDiag,
   'dg-prox': proxDiag,
   recarregar: inicio,
+  'apar-troca': async v => {
+    if (S.aparOcupado) return; S.aparOcupado = true; render();
+    try { await api('aparelho-trocar', { sai: v }); S.apar = null; S.aparOcupado = false; S.tela = 'carrega'; S.erro = ''; render(); inicio(); }
+    catch (e) { S.aparOcupado = false; torrada(e.message); if (S.tela === 'aparelhos') render(); }
+  },
   sair,
 };
 document.addEventListener('click', e => {
