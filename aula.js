@@ -58,8 +58,8 @@ function auSimulador(u, b) {
     <div><div class="rot">${esc(p.rotulo_linhas)}</div><div class="opc">${p.linhas.map((l, k) => `<button data-ac="au-sim" data-v="l${k}" aria-pressed="${s.li === k}">${esc(l)}</button>`).join('')}</div></div>
     ${p.colunas.length > 1 ? `<div><div class="rot">${esc(p.rotulo_colunas || 'Condição')}</div><div class="opc">${p.colunas.map((c, k) => `<button data-ac="au-sim" data-v="c${k}" aria-pressed="${s.ci === k}">${esc(c)}</button>`).join('')}</div></div>` : ''}
     <div class="veredito ${v ? (v.ok ? 'sim' : 'nao') : ''}" aria-live="polite">${v ? `<strong>${esc(v.ok ? p.sim : p.nao)}</strong><span>${esc(v.texto)}</span>` : `<span class="suave">${esc(p.premissa || 'Escolha uma opção para ver a resposta.')}</span>`}</div>
-    <div class="matriz" style="grid-template-columns:minmax(0,1fr) repeat(${p.colunas.length},minmax(48px,auto))"><span></span>${p.colunas.map(c => `<span class="h">${esc(c)}</span>`).join('')}
-      ${p.linhas.map((l, i) => `<span>${esc(l)}</span>${p.colunas.map((c, j) => { const vis = s.vistos[i + '-' + j], x = p.celulas[i][j]; return `<span class="c ${vis ? (x.ok ? 'sim' : 'nao') : ''} ${s.li === i && s.ci === j ? 'agora' : ''}">${vis ? (x.ok ? '✓' : '✕') : ''}</span>`; }).join('')}`).join('')}</div>
+    <div class="matriz" style="grid-template-columns:repeat(${p.colunas.length},minmax(0,1fr))">${p.colunas.length > 1 ? p.colunas.map(c => `<span class="h">${esc(c)}</span>`).join('') : ''}
+      ${p.linhas.map((l, i) => `<span class="rl">${esc(l)}</span>${p.colunas.map((c, j) => { const vis = s.vistos[i + '-' + j], x = p.celulas[i][j]; return `<span class="c ${vis ? (x.ok ? 'sim' : 'nao') : ''} ${s.li === i && s.ci === j ? 'agora' : ''}">${vis ? (x.ok ? '✓' : '✕') : ''}</span>`; }).join('')}`).join('')}</div>
     <div class="au-missao ${ok ? 'ok' : ''}">${ok ? esc(p.achou || 'Você explorou as combinações. Agora vem a pergunta do bloco.') : esc(p.missao || 'Missão: explore pelo menos duas combinações.') + ` ${n} de ${tot} combinações exploradas.`}</div></div>`;
 }
 function auClassifique(u, b) {

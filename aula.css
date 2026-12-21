@@ -64,7 +64,8 @@
 .au-w .matriz .c.sim { background: var(--certo-fraco); color: var(--certo); }
 .au-w .matriz .c.nao { background: var(--erro-fraco); color: var(--erro); }
 .au-w .matriz .c.agora { box-shadow: 0 0 0 2px var(--laranja); }
-.au-w .matriz .h { text-align: center; font-weight: 700; color: var(--suave); font-size: 12px; padding: 0 4px; }
+.au-w .matriz .h { text-align: center; align-self: end; font-weight: 700; color: var(--suave); font-size: 12px; padding: 0 2px; overflow-wrap: anywhere; }
+.au-w .matriz .rl { grid-column: 1 / -1; margin-top: 6px; line-height: 1.35; }
 .au-missao { font-size: 14px; background: var(--laranja-fraco); border-radius: 10px; padding: 11px 13px; color: var(--laranja-texto); font-weight: 500; }
 .au-missao.ok { background: var(--certo-fraco); color: var(--certo); }
 .au-item { background: #fff; border: 1px solid var(--linha); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
