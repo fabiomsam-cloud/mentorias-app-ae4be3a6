@@ -93,7 +93,7 @@ const faixa = (cor, graus, cls = '') => `<div class="faixa ${cls}" style="--cor:
 const nomeFaixa = f => 'Faixa ' + f.faixa + (f.grau ? ', ' + f.grau + 'º grau' : '');
 const emDias = n => n <= 0 ? 'hoje' : n === 1 ? 'amanhã' : 'em ' + n + ' dias';
 const plural = (n, um, varios) => n === 1 ? '1 ' + um : n + ' ' + varios;
-const TEMPO_CONTA = 'Conta o tempo de vídeo, das perguntas, das questões, das revisões e das provas.';
+const TEMPO_CONTA = 'Conta o tempo de aula, de vídeo, das perguntas, das questões, das revisões e das provas.';
 const rotVolta = () => S.aba === 'hoje' ? 'Voltar para a missão' : S.aba === 'plano' ? 'Voltar para o plano' : 'Voltar';
 const modoDesk = () => window.innerWidth >= 900;
 let relogio;
@@ -211,12 +211,12 @@ async function salvarRotina() {
 }
 
 // ---------- Hoje
-const ROTULO = { video: 'Videoaula', perguntas: 'Perguntas', questoes: 'Questões', cartoes: 'Cartões' };
+const ROTULO = { video: 'Videoaula', perguntas: 'Perguntas', questoes: 'Questões', cartoes: 'Cartões', aula: 'Aula interativa' };
 const rotuloTipo = t => t.tipo === 'mistas' ? 'Questões misturadas' : t.tipo === 'revisao_dia' ? 'Revisão do dia' : t.tipo === 'diagnostico' ? 'Diagnóstico · Edital inteiro' : t.tipo === 'passo' ? `Passo ${t.passo} · aula ${t.aula} · ${t.disciplina}` : t.tipo === 'revisao' ? 'Revisão de ' + plural(t.etapa, 'dia', 'dias') + ' · ' + t.disciplina : t.tipo === 'cartoes' ? 'Cartões · Revisão do dia' : ROTULO[t.tipo] + ' · ' + t.disciplina;
 const nomeTarefa = t => t.tipo === 'mistas' ? plural(t.n, 'questão', 'questões') + ' de vários assuntos'
   : t.tipo === 'revisao_dia' ? [t.n_assuntos ? plural(t.n_assuntos, 'assunto', 'assuntos') : '', t.n_cartoes ? plural(t.n_cartoes, 'cartão', 'cartões') : ''].filter(Boolean).join(' e ')
   : t.tipo === 'diagnostico' ? 'Seu ponto de partida · ' + plural(t.n, 'questão', 'questões') : t.tipo === 'video' || t.tipo === 'passo' ? t.video : t.tipo === 'cartoes' ? plural(t.n, 'cartão', 'cartões') + ' de vários assuntos'
-  : `${t.assunto} · ${t.tipo === 'perguntas' ? t.n + ' perguntas' : t.tipo === 'questoes' ? plural(t.n, 'questão', 'questões') : plural(t.n, 'item', 'itens')}`;
+  : `${t.assunto} · ${t.tipo === 'aula' ? plural(t.n, 'bloco', 'blocos') : t.tipo === 'perguntas' ? t.n + ' perguntas' : t.tipo === 'questoes' ? plural(t.n, 'questão', 'questões') : plural(t.n, 'item', 'itens')}`;
 const tarefaHtml = t => `<button class="tarefa ${t.feita ? 'feita' : ''}" data-ac="tarefa" data-v="${t.id}">
     <span class="bola">${t.feita ? '✓' : ''}</span>
     <span><span class="tipo">${esc(rotuloTipo(t))}</span><br><span class="nome">${esc(nomeTarefa(t))}</span></span>
@@ -774,6 +774,7 @@ function pvImprime() {
   const p = S.ass.pv;
   let d = el('impressao');
   if (!d) { d = document.createElement('div'); d.id = 'impressao'; document.body.appendChild(d); }
+  d.className = '';
   let disc = '';
   d.innerHTML = `<h1>${esc(p.nome)}</h1><p>${p.itens.length} itens · ${minOuHoras(p.duracao_min)} de prova · ${esc(S.d.mentoria.nome)}. Marque as respostas no cartão-resposta do aplicativo.</p>` + p.itens.map((q, k) => {
     const cab = q.disciplina !== disc ? `<h2>${esc(q.disciplina)}</h2>` : ''; disc = q.disciplina;
@@ -862,15 +863,18 @@ function asMedidores() {
       <small>${TEMPO_CONTA} A semana vale com ${s.pct}% da carga, ou ${hm(s.meta_min)}.</small></div>`;
 }
 function asInicio(a) {
-  const x = a.d.assunto, vs = a.d.videos, pacote = x.estado !== 'em_producao', feito = x.estado === 'concluido', n = S.d.numeros;
+  const x = a.d.assunto, vs = a.d.videos, pacote = x.estado !== 'em_producao', feito = x.estado === 'concluido', n = S.d.numeros, au = a.d.aula;
   const tot = vs.reduce((s, v) => s + Math.round((v.duracao_seg || 0) / 60), 0);
   if (a.d.travado) return `<div class="linha" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip neutro">Abre depois da metodologia</span></div>
     <div class="cartao luz"><h2>Primeiro, ${oQueFalta(S.d.entrada)}</h2><p>A matéria do edital abre quando você terminar ${oQueFalta(S.d.entrada)}. Este assunto fica esperando por você aqui.</p><button class="botao" data-ac="as-met">Continuar de onde parei</button></div>`;
   return `<div class="linha" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip ${CHIP_ESTADO[x.estado][1]}">${CHIP_ESTADO[x.estado][0]}</span></div>
-    ${feito ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Assunto concluído ${x.porta === 'video' ? 'pelo vídeo e pelas perguntas' : 'pelas perguntas'}</h2><p>Você acertou ${x.acertos} das ${n.perguntas} perguntas. Este assunto já conta no seu edital coberto.</p></div>` : ''}
+    ${feito ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Assunto concluído ${x.porta === 'aula' ? 'pela aula interativa' : x.porta === 'video' ? 'pelo vídeo e pelas perguntas' : 'pelas perguntas'}</h2><p>${x.porta === 'aula' ? `Você fechou todos os blocos da aula${au ? ' e acertou ' + x.acertos + ' de ' + au.blocos + ' de primeira' : ''}.` : `Você acertou ${x.acertos} das ${n.perguntas} perguntas.`} Este assunto já conta no seu edital coberto.</p></div>` : ''}
     ${feito ? asFixacao(a) : ''}
-    <div class="cartao"><div class="linha"><h2>Aula interativa</h2><span class="chip neutro">Em produção</span></div><small>A aula em blocos deste assunto ainda está sendo feita. ${pacote && vs.length ? 'Enquanto isso, a videoaula é o caminho do seu plano.' : 'Quando ficar pronta, ela entra na sua missão.'}</small></div>
-    <div class="cartao ${pacote && !feito && vs.length ? 'luz' : ''}"><div class="linha"><h2>Videoaula do professor</h2>${pacote && !feito && vs.length ? '<span class="chip">É o caminho do seu plano</span>' : vs.length ? `<small class="num">${vs.length === 1 ? '1 vídeo' : vs.length + ' vídeos'}${tot ? ' · ' + minOuHoras(tot) : ''}</small>` : ''}</div>
+    ${au ? `<div class="cartao ${!feito && !au.concluida ? 'luz' : ''}"><div class="linha"><h2>Aula interativa</h2>${au.concluida ? '<span class="chip ok">concluída</span>' : pacote && !feito ? '<span class="chip">É a tarefa da sua missão</span>' : `<small class="num">${plural(au.blocos, 'bloco', 'blocos')} · ${au.min} min</small>`}</div>
+      <small>${plural(au.blocos, 'bloco curto', 'blocos curtos')}, com uma pergunta ao fim de cada um. Cerca de ${au.min} minutos.${au.feitos && !au.concluida ? ` Você parou no bloco ${au.feitos + 1}.` : ''}</small>
+      <button class="botao ${au.concluida || feito ? 'sec' : ''}" data-ac="as-aula">${au.concluida ? 'Rever a aula' : au.feitos ? 'Continuar a aula' : 'Começar a aula'}</button>${au.concluida ? '<button class="botao sec" data-ac="as-apostila">Abrir a apostila em PDF</button>' : ''}</div>`
+    : `<div class="cartao"><div class="linha"><h2>Aula interativa</h2><span class="chip neutro">Em produção</span></div><small>A aula em blocos deste assunto ainda está sendo feita. ${pacote && vs.length ? 'Enquanto isso, a videoaula é o caminho do seu plano.' : 'Quando ficar pronta, ela entra na sua missão.'}</small></div>`}
+    <div class="cartao ${pacote && !feito && vs.length && !au ? 'luz' : ''}"><div class="linha"><h2>Videoaula do professor</h2>${pacote && !feito && vs.length && !au ? '<span class="chip">É o caminho do seu plano</span>' : vs.length ? `<small class="num">${vs.length === 1 ? '1 vídeo' : vs.length + ' vídeos'}${tot ? ' · ' + minOuHoras(tot) : ''}</small>` : ''}</div>
       ${vs.length ? `<div>${vs.map((v, k) => `<button class="as-vid ${v.concluida ? 'visto' : ''}" data-ac="as-vid" data-v="${k}"><i>${v.concluida ? '✓' : '▶'}</i><span><b>${esc(v.titulo)}</b><small class="num">${v.duracao_seg ? Math.round(v.duracao_seg / 60) + ' min' : ''}${v.concluida ? ' · <span class="ja">você já assistiu esta aula</span>' : v.segundos ? ' · assistido até ' + Math.floor(v.segundos / 60) + ' min' : ''}${v.outros.length ? '<br>Também trata de: ' + esc(v.outros.join(', ')) : ''}</small></span><small>${v.concluida ? 'Rever' : 'Assistir'}</small></button>`).join('')}</div>
       <small>${pacote ? 'Ao fim do vídeo vêm as perguntas do assunto. É a resposta que faz o seu edital andar.' : 'O tempo de vídeo conta na sua semana. As perguntas deste assunto estão em preparação.'}</small>`
       : '<small>Ainda não há videoaula ligada a este assunto.</small>'}</div>
@@ -987,6 +991,7 @@ function telaAss() {
       <div><small style="color:var(--luz);font-weight:700">Diagnóstico · Edital inteiro</small><h2 style="margin-top:4px">Seu ponto de partida</h2></div></header>
     <div class="miolo"><div class="corpo">${a.erro ? `<p class="erro-f">${esc(a.erro)}</p>` : a.tela === 'intro' ? dgIntro() : a.tela === 'itens' ? dgItens(a) : a.tela === 'fim' ? dgFim(a) : '<p class="espera">Abrindo o diagnóstico…</p>'}</div><aside class="ao-lado">${ladoEntrada()}</aside></div></div>`;
   if (!a.d) return `<div class="estudo${anima}"><header><button class="voltar" data-ac="as-fecha">← Voltar</button></header><div class="miolo"><div class="corpo">${a.erro ? `<p class="erro-f">${esc(a.erro)}</p>` : '<p class="espera">Abrindo o assunto…</p>'}</div></div></div>`;
+  if (a.tela === 'aula') return telaAula(a, anima);
   const ini = a.tela === 'assunto' || (a.direto && (a.tela === 'itens' || a.tela === 'lfim')), x = a.d.assunto;
   return `<div class="estudo${anima}"><header><button class="voltar" data-ac="${ini ? 'as-fecha' : 'as-volta'}">← ${ini ? 'Voltar' : 'Voltar ao assunto'}</button>
       <div><small style="color:var(--luz);font-weight:700">${esc(x.disciplina)}</small><h2 style="margin-top:4px">${esc(x.nome)}</h2></div></header>
@@ -1045,6 +1050,7 @@ function render() {
   if (S.tela === 'rotina0') { f.className = 'fone cel'; f.innerHTML = telaPrimeiroAcesso(); return; }
   const desk = modoDesk(), d = S.d, telas = { hoje: telaHoje, plano: telaPlano, simulados: telaSimulados, evolucao: telaEvolucao };
   const rolagem = document.querySelector('.tela') ? document.querySelector('.tela').scrollTop : 0;
+  const rolaEstudo = document.querySelector('.estudo .corpo') ? document.querySelector('.estudo .corpo').scrollTop : 0;
   const botoes = ABAS.map(a => `<button data-ac="aba" data-v="${a[0]}" ${S.aba === a[0] ? 'aria-current="page"' : ''} ${abaLigada(a) ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[a[0]]}</svg>${a[1]}${abaLigada(a) ? '' : '<small>em breve</small>'}</button>`).join('');
   // A tela da videoaula não é redesenhada enquanto o vídeo toca: só o que está em volta dela muda.
   const mantemVideo = S.ass && S.ass.tela === 'video' && document.querySelector('.as-tela iframe') && S.manterVideo;
@@ -1063,7 +1069,7 @@ function render() {
       ${desk ? '' : `<nav class="abas" aria-label="Abas">${botoes}</nav>`}
       ${S.ass ? telaAss() : ''}${S.replan ? folhaReplan() : ''}${S.rxAb && S.rx ? folhaRaioX() : ''}
     </div>`;
-  if (S.manter) document.querySelector('.tela').scrollTop = rolagem;
+  if (S.manter) { document.querySelector('.tela').scrollTop = rolagem; const c = document.querySelector('.estudo .corpo'); if (c) c.scrollTop = rolaEstudo; }
   S.manter = false;
 }
 
@@ -1231,6 +1237,7 @@ async function abreAssunto(id, foco) {
   try { S.ass.d = await api('assunto', { assunto_id: id }); } catch (e) { if (S.ass && S.ass.id === id) { S.ass.erro = e.message; render(); } return; }
   if (!S.ass || S.ass.id !== id) return;
   if (foco && foco.videoaula_id) { const k = S.ass.d.videos.findIndex(v => v.id === foco.videoaula_id); if (k >= 0) { abreVideo(k); return; } }
+  if (foco && foco.tipo === 'aula' && S.ass.d.aula) { abreAula(); return; }
   if (foco && foco.tipo === 'perguntas') { abrePerguntas(); return; }
   if (foco && foco.tipo === 'questoes') { if (S.ass.d.assunto.estado === 'concluido') { abreQuestoes(); return; } torrada('As questões abrem depois das perguntas do assunto.'); }
   render();
