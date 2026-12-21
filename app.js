@@ -272,7 +272,7 @@ function cartaoVolta(d) {
   const v = d.agenda && d.agenda.volta;
   // Na entrada ainda não há plano para replanejar.
   if (!v || (d.missao && d.missao.entrada)) return '';
-  return `<div class="cartao luz"><h2>Você ficou ${v.dias} dias da sua rotina sem estudar</h2><p>Acontece. O seu plano é uma fila: nada ficou devendo e nada do que você fez se perde. Escolha como quer seguir.</p><div class="opcoes">${opcoes('volta')}</div></div>`;
+  return `<div class="cartao luz"><div class="linha"><h2>Bem-vindo de volta</h2><span class="chip neutro">Anne · mentora de IA</span></div><p><b>Você ficou ${v.dias} dias da sua rotina sem estudar.</b></p><p>Acontece. O seu plano é uma fila: nada ficou devendo e nada do que você fez se perde. Escolha como quer seguir.</p><div class="opcoes">${opcoes('volta')}</div></div>`;
 }
 function folhaReplan() {
   return `<div class="veu" data-ac="replan-fecha"><div class="folha" data-ac="segura" role="dialog" aria-label="Replanejar o plano">
@@ -291,7 +291,7 @@ function telaHoje() {
   const d = S.d;
   return `<div class="topo"><div><div class="rotulo">${esc(d.mentoria.nome)}</div><h1>${saudacao()}, ${esc(primeiro(d.eu.nome))}</h1></div><span class="chip">Faixa ${d.faixa.faixa}</span></div>
     <div class="col-b">${d.entrada.concluida_hoje ? `<div class="cartao" style="border-color:rgba(31,122,58,.5);background:var(--certo-fraco)"><h2>Primeira vitória</h2><p>${d.entrada.total ? 'Você concluiu a metodologia.' : 'Você fez o diagnóstico.'} A matéria do edital está aberta.</p></div>` : ''}${cartaoFaixa(d)}${cartaoSemana(d.semana)}</div>
-    <div class="col-a">${cartaoSimHoje(d)}${cartaoVolta(d)}${cartaoMissao(d)}</div>`;
+    <div class="col-a">${cartaoSimHoje(d)}${cartaoVolta(d)}${typeof cartaoSoVideo === 'function' ? cartaoSoVideo(d) : ''}${cartaoMissao(d)}</div>`;
 }
 
 // ---------- Plano
@@ -471,6 +471,7 @@ function telaEvolucao() {
       ${e.diagnostico_pct === null || e.diagnostico_pct === undefined ? `<div><b class="num">${e.assuntos.concluidos} de ${e.assuntos.total}</b><span>assuntos concluídos</span></div>` : `<div><b class="num">${e.diagnostico_pct}%</b><span>de acerto no diagnóstico</span></div>`}
     </div>
     ${cartaoSemana(e.semana)}
+    ${typeof cartaoLeitura === 'function' ? cartaoLeitura(e.leitura) : ''}
   </div>
   <div class="col-b">
     <div class="cartao"><div class="linha"><h2>Suas janelas</h2><small>cada dia estudado acende uma</small></div>
@@ -1067,10 +1068,11 @@ function render() {
     <div class="area">
       <main class="tela">${telas[S.aba]()}</main>
       ${desk ? '' : `<nav class="abas" aria-label="Abas">${botoes}</nav>`}
-      ${S.ass ? telaAss() : ''}${S.replan ? folhaReplan() : ''}${S.rxAb && S.rx ? folhaRaioX() : ''}
+      ${S.ass ? telaAss() : ''}${S.replan ? folhaReplan() : ''}${S.rxAb && S.rx ? folhaRaioX() : ''}${typeof anneHtml === 'function' ? anneHtml() : ''}
     </div>`;
   if (S.manter) { document.querySelector('.tela').scrollTop = rolagem; const c = document.querySelector('.estudo .corpo'); if (c) c.scrollTop = rolaEstudo; }
   S.manter = false;
+  if (typeof annePos === 'function') annePos();
 }
 
 // ---------- Carga dos dados

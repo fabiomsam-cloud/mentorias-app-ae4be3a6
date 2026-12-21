@@ -1,0 +1,26 @@
+/* A Anne no app do aluno. Tudo preso à folha dela, para não esbarrar nos estilos das outras telas. */
+.anne-btn { z-index: 4; }
+.anne-btn.baixo { bottom: 18px; }
+.anne-btn .nv { width: 9px; height: 9px; border-radius: 50%; background: var(--laranja); box-shadow: 0 0 0 3px rgba(255, 152, 0, .3); margin-left: 2px; }
+.anne-f { max-height: 88%; }
+.anne-f .sobre, .anne-f .resta, .anne-f .cx, .anne-f header { flex: none; }
+.anne-f .sobre { margin: 0 18px 8px; padding: 7px 11px; border-radius: 9px; background: var(--cinza-2); font-size: 12.5px; color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anne-f .sobre b { color: var(--texto); }
+.anne-f .conv { flex: 1; min-height: 160px; overflow-y: auto; padding: 4px 18px 14px; display: flex; flex-direction: column; gap: 10px; }
+.anne-f .msg { white-space: pre-line; overflow-wrap: anywhere; }
+.anne-f .msg.pens { color: var(--suave); font-style: italic; }
+.anne-f .msg .st { display: block; margin-top: 7px; font-size: 12px; font-weight: 700; color: var(--laranja-texto, #a85b00); }
+.anne-f .msg.rev { max-width: 86%; background: #fff; border: 1.5px solid var(--luz); border-bottom-left-radius: 5px; }
+.anne-f .msg.rev small { display: block; font-size: 11.5px; font-weight: 700; color: var(--luz); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; }
+.anne-f .vazio { margin: auto 0; display: flex; flex-direction: column; gap: 12px; color: var(--suave); font-size: 14px; }
+.anne-f .sug { display: flex; flex-wrap: wrap; gap: 8px; }
+.anne-f .sug button { border: 1.5px solid var(--borda); border-radius: 999px; padding: 8px 13px; font-size: 13px; font-weight: 700; color: var(--petroleo); background: #fff; text-align: left; }
+.anne-f .aviso { font-size: 13px; padding: 9px 12px; border-radius: 10px; background: #fff4e0; color: #7a4300; }
+.anne-f .resta { padding: 0 18px 8px; font-size: 12.5px; font-weight: 700; color: var(--suave); }
+.anne-f .cx { display: flex; gap: 8px; padding: 10px 14px 16px; border-top: 1px solid var(--linha); }
+.anne-f .cx input { flex: 1; min-width: 0; font: 400 16px/1.4 var(--corpo); color: var(--texto); background: #fff; border: 1.5px solid var(--borda); border-radius: 9px; padding: 11px 13px; }
+.anne-f .cx input:focus { outline: 2px solid var(--azul); outline-offset: 1px; border-color: var(--azul); }
+.anne-f .cx button { background: var(--petroleo); color: #fff; font-weight: 700; border-radius: 9px; padding: 0 16px; min-height: 46px; }
+.anne-f .cx button:disabled, .anne-f .cx input:disabled { opacity: .5; }
+.desk .anne-f { max-height: none; }
+@media print { .anne-btn { display: none !important; } }
