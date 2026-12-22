@@ -12,7 +12,11 @@ const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const BASE_FUNCAO = LOCAL ? '/api' : CONFIG.funcao;
 const BASE_AUTH = LOCAL ? '/auth' : CONFIG.auth;
 // Só no computador de desenvolvimento: ?mentoria=slug abre outra mentoria, para os testes não tocarem na mentoria de verdade.
-if (LOCAL) { const m = new URLSearchParams(location.search).get('mentoria'); if (m) CONFIG.mentoria = m; }
+let MENT_FIXA = false;
+if (LOCAL) { const m = new URLSearchParams(location.search).get('mentoria'); if (m) { CONFIG.mentoria = m; MENT_FIXA = true; } }
+// Quem tem matrícula em mais de uma mentoria escolhe em qual entrar. A escolha fica guardada neste aparelho.
+let MENT_GUARDADA = '';
+try { MENT_GUARDADA = localStorage.getItem('aluno-mentoria') || ''; } catch (e) {}
 
 // ---------- Sessão
 let SESSAO = null;
@@ -132,6 +136,13 @@ function telaLogin() {
       <button class="botao" type="submit">Entrar</button>
     </form>
     <small>Esqueceu a senha ou é o primeiro acesso? Peça um link novo ao atendimento.</small></section></div>`;
+}
+function telaMentorias() {
+  const ms = S.ments || [];
+  return `<div class="porta">${marca}<section class="cartao"><div class="rot">Mentorias Elite</div><h1>Em qual mentoria você vai estudar agora?</h1>
+    <p>Cada mentoria tem o seu plano, a sua faixa e o seu progresso. Você troca quando quiser.</p>
+    <div class="opcoes">${ms.map(m => `<button class="opcao" data-ac="ment-escolher" data-v="${esc(m.slug)}" ${m.aberta ? '' : 'disabled'}><b>${esc(m.nome)}</b><small>${esc(m.aberta ? (m.cargo || m.orgao || 'Mentoria') : 'Acesso não está ativo. Fale com o atendimento.')}</small></button>`).join('')}</div>
+    <button class="botao sec" data-ac="sair">Sair</button></section></div>`;
 }
 function telaConvite() {
   return `<div class="porta">${marca}<section class="cartao"><div class="rot">Mentorias Elite</div><h1>Crie a sua senha</h1>
@@ -500,7 +511,7 @@ function telaEvolucao() {
     ${e.medidas && e.medidas.length ? `<div class="cartao"><div class="linha"><h2>Suas medidas</h2><small>do ponto de partida até hoje</small></div>
       <div class="barras">${e.medidas.map(m => `<div><span>${esc(m.tipo === 'diagnostico' ? 'Diagnóstico' : m.tipo === 'exame_faixa' ? 'Exame da faixa ' + m.faixa : m.nome)}</span><b class="num" style="text-align:right">${m.pct}%</b><span class="trilho"><b style="width:${m.pct}%"></b></span></div>`).join('')}</div>
       <small>O diagnóstico e o simuladão medem o edital inteiro. O exame de faixa mede só o que você já estudou.</small></div>` : ''}
-    ${modoDesk() ? '' : `<div class="cartao"><div class="linha"><span><b>${esc(S.d.eu.nome)}</b><br><small>${esc(S.d.mentoria.nome)}</small></span><button class="pilula" data-ac="sair">Sair</button></div></div>`}
+    ${modoDesk() ? '' : `<div class="cartao"><div class="linha"><span><b>${esc(S.d.eu.nome)}</b><br><small>${esc(S.d.mentoria.nome)}</small></span><button class="pilula" data-ac="sair">Sair</button></div>${(S.ments || []).length > 1 ? '<button class="elo" data-ac="ment-trocar">Trocar de mentoria</button>' : ''}</div>`}
   </div>`;
 }
 
@@ -1067,6 +1078,7 @@ function render() {
   if (S.tela === 'login') { f.className = 'fone cel'; f.innerHTML = telaLogin(); return; }
   if (S.tela === 'aparelhos') { f.className = 'fone cel'; f.innerHTML = telaAparelhos(); return; }
   if (S.tela === 'convite') { f.className = 'fone cel'; f.innerHTML = telaConvite(); return; }
+  if (S.tela === 'mentorias') { f.className = 'fone cel'; f.innerHTML = telaMentorias(); return; }
   if (S.tela === 'carrega') { f.className = 'fone cel'; f.innerHTML = `<div class="porta">${marca}${S.erro ? `<section class="cartao"><h2>Não deu para abrir</h2><p>${esc(S.erro)}</p><button class="botao" data-ac="recarregar">Tentar de novo</button><button class="botao sec" data-ac="sair">Sair</button></section>` : '<p class="espera">Abrindo…</p>'}</div>`; return; }
   if (S.tela === 'termo') { f.className = 'fone cel'; f.innerHTML = telaTermo(); return; }
   if (S.tela === 'boas') { f.className = 'fone cel'; f.innerHTML = telaBoas(); return; }
@@ -1083,7 +1095,7 @@ function render() {
   f.innerHTML = `
     ${desk ? `<aside class="menu">
       <div class="marca">${marca}</div>
-      <div class="curso"><b>${esc(d.mentoria.nome)}</b><span class="chip neutro">Mentoria</span></div>
+      <div class="curso"><b>${esc(d.mentoria.nome)}</b>${(S.ments || []).length > 1 ? '<button class="elo" data-ac="ment-trocar">trocar de mentoria</button>' : '<span class="chip neutro">Mentoria</span>'}</div>
       <nav aria-label="Abas">${botoes}</nav>
       <div class="eu">${faixa(d.faixa.faixa, d.faixa.grau)}<span><b>${esc(d.eu.nome)}</b><br><span class="suave">${nomeFaixa(d.faixa).replace(',', ' ·')}</span></span><button class="elo" data-ac="sair">Sair</button></div>
     </aside>` : ''}
@@ -1130,10 +1142,24 @@ async function abreAba(a) {
   } catch (e) { torrada(e.message); return; }
   if (S.aba === a && !S.ass) { S.manter = true; render(); }
 }
-function inicio() {
+// Em qual mentoria entrar: a guardada neste aparelho, a única que o aluno tem ou, com mais de uma e nenhuma guardada, a que ele escolher.
+async function achaMentoria() {
+  if (MENT_FIXA) return true;
+  let ms;
+  try { ms = (await api('minhas-mentorias')).mentorias; } catch (e) { return S.tela === 'carrega'; }
+  S.ments = ms;
+  const abertas = ms.filter(m => m.aberta);
+  if (MENT_GUARDADA && abertas.some(m => m.slug === MENT_GUARDADA)) CONFIG.mentoria = MENT_GUARDADA;
+  else if (abertas.length === 1) CONFIG.mentoria = abertas[0].slug;
+  else if (ms.length > 1) { S.tela = 'mentorias'; render(); return false; }
+  else if (ms.length === 1) CONFIG.mentoria = ms[0].slug;
+  return true;
+}
+async function inicio() {
   if (CONVITE && !S.conviteOk) { S.tela = 'convite'; render(); return; }
   if (!SESSAO) { S.tela = 'login'; render(); return; }
   S.tela = 'carrega'; S.erro = ''; render();
+  if (!(await achaMentoria())) return;
   const h = location.hash.slice(1);
   if (['plano', 'evolucao', 'simulados', 'comunidade'].includes(h)) S.aba = h;
   carregaInicio().then(() => { if (S.tela !== 'app') return; if (!abaLigada(ABAS.find(a => a[0] === S.aba))) S.aba = 'hoje'; if (S.aba !== 'hoje') abreAba(S.aba); });
@@ -1367,6 +1393,8 @@ async function voltaAoAssunto() {
 
 // ---------- Eventos
 const ACOES = {
+  'ment-escolher': v => { try { localStorage.setItem('aluno-mentoria', v); } catch (e) {} location.replace(location.pathname + location.search); },
+  'ment-trocar': () => { try { localStorage.removeItem('aluno-mentoria'); } catch (e) {} MENT_GUARDADA = ''; vidFecha(); S.ass = null; S.tela = 'mentorias'; render(); },
   aba: v => { if (abaLigada(ABAS.find(a => a[0] === v))) { try { history.replaceState(null, '', location.pathname + location.search + (v === 'hoje' ? '' : '#' + v)); } catch (e) {} abreAba(v); } },
   sub: v => { S.sub = v; S.rot = null; S.manter = false; render(); carregaSub(); },
   disc: v => { S.aberta = S.aberta === v ? null : v; S.manter = true; render(); },

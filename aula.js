@@ -220,7 +220,7 @@ async function auResponde(v) {
   if (S.ocupado || q.resposta !== undefined) return;
   S.ocupado = true;
   try {
-    const r = await api('aula-responder', { bloco_id: b.id, resposta: v === 'C' });
+    const r = await api('aula-responder', { bloco_id: b.id, assunto_id: a.id, resposta: v === 'C' });
     q.resposta = v === 'C'; q.acertou = r.acertou; q.gabarito_certo = r.gabarito_certo; q.comentario = r.comentario; q.troca = r.troca;
     b.passou = r.passou;
     if (r.segunda) b.segunda = r.segunda;
